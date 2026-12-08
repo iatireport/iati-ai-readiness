@@ -20,6 +20,7 @@ cache/
 
 # Rendered report
 report/*.html
+!report/results.html
 report/*_files/
 
 # macOS and R
