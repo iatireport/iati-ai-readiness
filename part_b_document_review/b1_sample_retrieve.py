@@ -1,14 +1,28 @@
-"""Part B, step 1: draw the sample of document URLs (and, later, retrieve them).
+"""Part B, step 1: draw the sample of document URLs, and retrieve them.
 
 Run from the project folder:
 
     .venv/bin/python part_b_document_review/b1_sample_retrieve.py sample
+    .venv/bin/python part_b_document_review/b1_sample_retrieve.py retrieve pilot
+    .venv/bin/python part_b_document_review/b1_sample_retrieve.py retrieve all
 
 "sample" makes no web requests. It reads Part A's table of unique URLs and writes
 to outputs/bulk_<index date>/part_b/:
 
   sample.csv            one row per sampled URL, with its stratum and whether it is in the pilot
   sample_manifest.json  the settings, the seed, the code version and the counts
+
+"retrieve" requests publisher websites. Run it only with the author's approval
+(RESPONSIBLE_RETRIEVAL.md, practice 12). It writes:
+
+  retrieval.csv            one row per requested URL: what happened (the outcome) and what came back
+  retrieval_manifest.json  the settings, the user agent (without the contact address) and counts
+  b1.log                   the log
+  and the retrieved files to cache/bulk_<index date>/ (never committed or shared).
+
+Each URL is requested once. A run that stops can be started again: URLs already in
+retrieval.csv are skipped. The rules (robots.txt, waits, redirects, what counts as a
+login page or a bot challenge) are described above each function below.
 
 How the sample is drawn (decisions in METHODS.md):
   1. Population: unique URLs of activity links that are web addresses (http or https).
@@ -23,16 +37,28 @@ In R terms, steps 3 to 5 are:
           slice_min(key, n = 400, by = stratum)
 """
 
+import csv
+import hashlib
+import http.client
 import json
+import logging
+import ssl
 import sys
+import time
+import urllib.error
+import urllib.request
+from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
 
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config  # noqa: E402
+
+log = logging.getLogger("b1")
 
 
 def host_of(url: str) -> str | None:
@@ -103,8 +129,347 @@ def run_sample() -> None:
     print(f"Wrote {out}")
 
 
+# =============================================================================
+# Retrieval
+# =============================================================================
+# What can happen to a URL. Every requested URL gets exactly one of these outcomes.
+OUTCOMES = {
+    "retrieved": "a file or page came back (HTTP 2xx) and was saved",
+    "login_required": "the site asks for a log-in (HTTP 401, a redirect to a log-in page, or a password field)",
+    "bot_challenge": "the site shows a bot check or CAPTCHA instead of the document",
+    "forbidden": "the site refuses the request (HTTP 403)",
+    "not_found": "the document is not there (HTTP 404 or 410)",
+    "too_many_requests": "the site still asked us to slow down after one wait (HTTP 429)",
+    "server_error": "the site had an error (HTTP 5xx)",
+    "other_http_error": "any other HTTP error code",
+    "too_many_redirects": "more than config.MAX_REDIRECTS redirects",
+    "too_large": "the file is larger than config.MAX_BYTES",
+    "timeout": "no answer within config.TIMEOUT_SECONDS, or the download took longer than config.DOWNLOAD_SECONDS",
+    "tls_error": "the secure connection failed (for example an expired certificate)",
+    "connection_error": "no connection (for example the domain no longer exists)",
+    "invalid_url": "the address cannot be requested even after encoding",
+    "blocked_by_robots": "robots.txt asks crawlers not to request this URL; it was not requested",
+    "robots_unavailable": "robots.txt could not be read because of a server error or no answer; not requested",
+    "crawl_delay_too_long": "robots.txt asks for more than config.MAX_CRAWL_DELAY seconds between requests; not requested",
+    "excluded_on_request": "the host asked to be left out (config.EXCLUDED_HOSTS); not requested",
+}
+FIELDS = ["url", "stratum", "pilot", "url_encoded", "request_url", "robots", "outcome", "http_status",
+          "final_url", "n_redirects", "redirects", "content_type", "sniffed_type", "bytes", "sha256", "file",
+          "started_utc", "seconds", "error"]
+REDIRECT_CODES = {301, 302, 303, 307, 308}
+
+# Signs of a bot check or CAPTCHA page. "captcha" alone is only counted on an error page, because
+# ordinary pages often carry a CAPTCHA on a contact form.
+CHALLENGE_SIGNS = ["just a moment...", "checking your browser", "challenge-platform", "cf-chl", "_incapsula_resource",
+                   "attention required! | cloudflare", "ddos protection by", "px-captcha", "please enable js and disable"]
+LOGIN_URL_SIGNS = ["login", "signin", "sign-in", "sign_in", "accounts.google.com", "/auth/", "logon"]
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Hand redirects back to us instead of following them, so each step is checked and recorded."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def encode_url(url: str) -> str:
+    """The URL with spaces and other characters that are not allowed in a web address percent-encoded,
+    as a web browser does (a space becomes %20). Characters that are already allowed, and existing %
+    codes, are kept."""
+    return quote(url, safe=":/?#[]@!$&'()*+,;=%~")
+
+
+def sniff(body: bytes) -> str:
+    """The type of a file from its first bytes, whatever the server says it is."""
+    head = body[:1024].lstrip().lower()
+    if not body:
+        return "empty"
+    if body.startswith(b"%PDF"):
+        return "pdf"
+    if body.startswith(b"PK\x03\x04"):
+        return "zip (docx, xlsx, odt or other)"
+    if body.startswith(b"\xd0\xcf\x11\xe0"):
+        return "ole (doc, xls or ppt)"
+    if body.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if body.startswith(b"\x89PNG"):
+        return "png"
+    if head.startswith(b"<!doctype html") or b"<html" in head:
+        return "html"
+    if head.startswith(b"<?xml"):
+        return "xml"
+    if head[:1] in (b"{", b"["):
+        return "json"
+    return "other"
+
+
+EXTENSION = {"pdf": ".pdf", "zip (docx, xlsx, odt or other)": ".zip", "ole (doc, xls or ppt)": ".ole",
+             "jpeg": ".jpg", "png": ".png", "html": ".html", "xml": ".xml", "json": ".json"}
+
+
+def retry_after_seconds(value: str | None) -> float:
+    """Seconds asked for by a Retry-After header (a number or a date); 60 if not given."""
+    if not value:
+        return 60.0
+    try:
+        return float(value)
+    except ValueError:
+        try:
+            return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+        except (TypeError, ValueError):
+            return 60.0
+
+
+class Crawler:
+    """The state of one crawl, shared by the steps below (like an R environment): the headers sent,
+    when each host was last contacted, and what each site's robots.txt says."""
+
+    def __init__(self, contact: str, cache: Path):
+        self.headers = {"User-Agent": config.user_agent(contact), "From": contact, "Accept": "*/*"}
+        self.cache = cache
+        self.opener = urllib.request.build_opener(NoRedirect)
+        self.last_request: dict[str, float] = {}  # host -> time of the last request to it
+        self.delay: dict[str, float] = {}  # host -> seconds between requests (2, or a longer Crawl-delay)
+        self.robots: dict[str, tuple[str, RobotFileParser | None]] = {}  # site -> ("found", rules) etc.
+
+    def open(self, url: str):
+        """One request, after waiting so that requests to the same host are far enough apart.
+        Redirects and HTTP errors come back as responses too (they have a status, headers and a body)."""
+        host = urlsplit(url).hostname or ""
+        wait = self.last_request.get(host, -1e9) + self.delay.get(host, config.MIN_SECONDS_PER_HOST) - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        self.last_request[host] = time.monotonic()
+        try:
+            return self.opener.open(urllib.request.Request(url, headers=self.headers), timeout=config.TIMEOUT_SECONDS)
+        except urllib.error.HTTPError as response:
+            return response
+
+    def site_rules(self, url: str) -> tuple[str, RobotFileParser | None]:
+        """robots.txt of the URL's site, read once per site, following RFC 9309 (the robots.txt standard):
+        an answer in the 400s (for example 404, no file) means no rules; a server error or no answer
+        means the site may not be crawled for now. Returns ("found", rules), ("none", None) or
+        ("unavailable", None)."""
+        parts = urlsplit(url)
+        site = f"{parts.scheme}://{parts.netloc}"
+        if site not in self.robots:
+            self.robots[site] = self.read_robots(site + "/robots.txt")
+        return self.robots[site]
+
+    def read_robots(self, robots_url: str) -> tuple[str, RobotFileParser | None]:
+        try:
+            response = self.open(robots_url)
+            for _ in range(5):  # RFC 9309: follow at least five redirects
+                location = response.headers.get("Location")
+                if response.status not in REDIRECT_CODES or not location:
+                    break
+                response = self.open(urljoin(robots_url, location))
+            status, body = response.status, response.read(500_000)
+        except (OSError, ValueError, http.client.HTTPException):
+            return ("unavailable", None)
+        if 200 <= status < 300:
+            rules = RobotFileParser()
+            rules.parse(body.decode("utf-8", errors="replace").splitlines())
+            return ("found", rules)
+        return ("none", None) if 400 <= status < 500 else ("unavailable", None)
+
+    def not_allowed(self, url: str) -> tuple[str, str | None]:
+        """The robots state of the URL's site, and the outcome if the URL may not be requested (else None)."""
+        host = urlsplit(url).hostname or ""
+        if host in config.EXCLUDED_HOSTS:
+            return ("not read", "excluded_on_request")
+        state, rules = self.site_rules(url)
+        if state == "unavailable":
+            return (state, "robots_unavailable")
+        if rules is not None:
+            if not rules.can_fetch(config.CRAWLER_NAME, url):
+                return (state, "blocked_by_robots")
+            delay = rules.crawl_delay(config.CRAWLER_NAME)
+            if delay:
+                if float(delay) > config.MAX_CRAWL_DELAY:
+                    return (state, "crawl_delay_too_long")
+                self.delay[host] = max(config.MIN_SECONDS_PER_HOST, float(delay))
+        return (state, None)
+
+    def fetch(self, url: str) -> dict:
+        """Request one sampled URL, following redirects one by one, and return what happened."""
+        rec = {f: None for f in FIELDS}
+        rec["started_utc"] = pd.Timestamp.now("UTC").isoformat(timespec="seconds")
+        start = time.monotonic()
+        current = encode_url(url)
+        rec["url_encoded"], rec["request_url"] = current != url, current
+        chain = []
+        try:
+            for _ in range(config.MAX_REDIRECTS + 1):
+                if urlsplit(current).scheme not in ("http", "https") or not urlsplit(current).hostname:
+                    return self.done(rec, start, "invalid_url", chain=chain)
+                rec["robots"], refused = self.not_allowed(current)
+                if refused:
+                    return self.done(rec, start, refused, chain=chain)
+                response = self.open(current)
+                location = response.headers.get("Location")
+                if response.status in REDIRECT_CODES and location:
+                    chain.append(current)
+                    response.close()
+                    current = urljoin(current, encode_url(location))
+                    continue
+                if response.status in (429, 503):
+                    # Look at the page first: a bot check is recorded as such, with no wait and no second try.
+                    page = response.read(200_000)
+                    if self.is_challenge(response, page):
+                        rec.update(http_status=response.status, content_type=response.headers.get("Content-Type"),
+                                   bytes=len(page), sniffed_type=sniff(page))
+                        return self.done(rec, start, "bot_challenge", chain=chain, final=current)
+                    # The site asks us to come back later: wait as asked (within limits), then try once more.
+                    time.sleep(min(retry_after_seconds(response.headers.get("Retry-After")), config.MAX_WAIT_SECONDS))
+                    response = self.open(current)
+                return self.finish(rec, start, response, current, chain)
+            return self.done(rec, start, "too_many_redirects", chain=chain)
+        except TimeoutError as e:
+            return self.done(rec, start, "timeout", chain=chain, error=e)
+        except (ssl.SSLError, ssl.CertificateError) as e:
+            return self.done(rec, start, "tls_error", chain=chain, error=e)
+        except urllib.error.URLError as e:
+            kind = "tls_error" if isinstance(e.reason, ssl.SSLError) else (
+                "timeout" if isinstance(e.reason, TimeoutError) else "connection_error")
+            return self.done(rec, start, kind, chain=chain, error=e)
+        except (http.client.InvalidURL, UnicodeError, ValueError) as e:
+            return self.done(rec, start, "invalid_url", chain=chain, error=e)
+        except (http.client.HTTPException, OSError) as e:
+            return self.done(rec, start, "connection_error", chain=chain, error=e)
+
+    def finish(self, rec: dict, start: float, response, url: str, chain: list) -> dict:
+        """Read the final answer, decide the outcome and save the file if one came back."""
+        status = response.status
+        rec.update(http_status=status, content_type=response.headers.get("Content-Type"))
+        length = response.headers.get("Content-Length")
+        if length and length.isdigit() and int(length) > config.MAX_BYTES:
+            return self.done(rec, start, "too_large", chain=chain, final=url)
+        body, deadline = bytearray(), start + config.DOWNLOAD_SECONDS
+        while chunk := response.read(65536):
+            body.extend(chunk)
+            if len(body) > config.MAX_BYTES:
+                return self.done(rec, start, "too_large", chain=chain, final=url)
+            if time.monotonic() > deadline:
+                return self.done(rec, start, "timeout", chain=chain, final=url)
+        body = bytes(body)
+        rec.update(bytes=len(body), sniffed_type=sniff(body), sha256=hashlib.sha256(body).hexdigest())
+        if self.is_challenge(response, body):
+            outcome = "bot_challenge"
+        elif status == 401 or (200 <= status < 300 and self.is_login(url, body)):
+            outcome = "login_required"
+        elif 200 <= status < 300:
+            outcome = "retrieved"
+            name = hashlib.sha256(rec["request_url"].encode()).hexdigest()[:20] + EXTENSION.get(rec["sniffed_type"], ".bin")
+            self.cache.mkdir(parents=True, exist_ok=True)
+            (self.cache / name).write_bytes(body)
+            rec["file"] = name
+        elif status == 403:
+            outcome = "forbidden"
+        elif status in (404, 410):
+            outcome = "not_found"
+        elif status == 429:
+            outcome = "too_many_requests"
+        elif status >= 500:
+            outcome = "server_error"
+        else:
+            outcome = "other_http_error"
+        return self.done(rec, start, outcome, chain=chain, final=url)
+
+    @staticmethod
+    def is_challenge(response, body: bytes) -> bool:
+        """A bot check or CAPTCHA page (see CHALLENGE_SIGNS)."""
+        if (response.headers.get("cf-mitigated") or "").lower() == "challenge":
+            return True
+        text = body[:200_000].decode("utf-8", errors="replace").lower()
+        if any(sign in text for sign in CHALLENGE_SIGNS):
+            return True
+        return response.status in (403, 429, 503) and "captcha" in text
+
+    @staticmethod
+    def is_login(url: str, body: bytes) -> bool:
+        """A log-in page: the final address looks like one, or an HTML page has a password field."""
+        if any(sign in url.lower() for sign in LOGIN_URL_SIGNS):
+            return True
+        text = body[:200_000].decode("utf-8", errors="replace").lower()
+        return sniff(body) == "html" and any(p in text for p in ('type="password"', "type='password'", "type=password"))
+
+    @staticmethod
+    def done(rec: dict, start: float, outcome: str, chain: list, final: str | None = None,
+             error: Exception | None = None) -> dict:
+        assert outcome in OUTCOMES
+        rec.update(outcome=outcome, final_url=final, n_redirects=len(chain), redirects=" > ".join(chain) or None,
+                   seconds=round(time.monotonic() - start, 2))
+        if error is not None:
+            rec["error"] = f"{type(error).__name__}: {error}"[:300]
+        return rec
+
+
+def check_no_contact(folder: Path, contact: str) -> None:
+    """Stop with an error if the contact address appears in any output file (practice 11)."""
+    for f in folder.iterdir():
+        if f.is_file() and contact.lower() in f.read_text(errors="replace").lower():
+            raise SystemExit(f"The contact address appears in {f.name}: remove it before using the outputs.")
+
+
+def crawl_order(todo: pd.DataFrame) -> pd.DataFrame:
+    """Take hosts in turn (first URL of each host, then the second, ...), so that the wait between two
+    requests to the same host is mostly spent on other hosts."""
+    todo = todo.assign(turn=todo.groupby(todo["host"].fillna("")).cumcount())
+    return todo.sort_values(["turn", "stratum", "order_in_stratum"]).drop(columns="turn")
+
+
+def run_retrieve(which: str) -> None:
+    contact = config.CONTACT_EMAIL
+    if "@" not in contact:
+        raise SystemExit("Set AIRWP_CONTACT_EMAIL (in .env): the crawler does not run without a contact address.")
+    out = config.output_dir("part_b")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
+                        handlers=[logging.StreamHandler(), logging.FileHandler(out / "b1.log", mode="a")])
+    sample = pd.read_csv(out / "sample.csv", keep_default_na=False, na_values=[""])
+    todo = sample if which == "all" else sample[sample["pilot"]]
+    results_file = out / "retrieval.csv"
+    if results_file.exists():
+        todo = todo[~todo["url"].isin(pd.read_csv(results_file, usecols=["url"])["url"])]
+    todo = crawl_order(todo)
+    log.info("Retrieve %s: %s URLs to request on %s hosts", which, len(todo), todo["host"].nunique())
+
+    crawler = Crawler(contact, config.cache_dir())
+    started = pd.Timestamp.now("UTC").isoformat(timespec="seconds")
+    new_file = not results_file.exists()
+    with open(results_file, "a", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=FIELDS)
+        if new_file:
+            writer.writeheader()
+        for i, row in enumerate(todo.itertuples(), start=1):
+            rec = crawler.fetch(row.url)
+            rec.update(url=row.url, stratum=row.stratum, pilot=row.pilot)
+            writer.writerow(rec)
+            fh.flush()  # each result is saved at once, so a stopped run can be resumed
+            log.info("%s/%s %s %s", i, len(todo), rec["outcome"], row.url[:100])
+
+    results = pd.read_csv(results_file)
+    with open(out / "retrieval_manifest.json", "w") as fh:
+        json.dump({
+            "code_version": config.code_version(),
+            "run": which,
+            "started_utc": started,
+            "finished_utc": pd.Timestamp.now("UTC").isoformat(timespec="seconds"),
+            "user_agent": config.user_agent("<contact>"),
+            "settings": {k: getattr(config, k) for k in ["MIN_SECONDS_PER_HOST", "TIMEOUT_SECONDS", "DOWNLOAD_SECONDS",
+                                                       "MAX_BYTES", "MAX_REDIRECTS", "MAX_WAIT_SECONDS", "MAX_CRAWL_DELAY"]},
+            "excluded_hosts": sorted(config.EXCLUDED_HOSTS),
+            "outcomes_all_runs": results["outcome"].value_counts().to_dict(),
+            "outcome_meanings": OUTCOMES,
+        }, fh, indent=1, default=int)
+    check_no_contact(out, contact)
+    log.info("Done. Outcomes so far: %s", results["outcome"].value_counts().to_dict())
+
+
 if __name__ == "__main__":
-    steps = {"sample": run_sample}
-    if len(sys.argv) != 2 or sys.argv[1] not in steps:
-        raise SystemExit(f"Usage: b1_sample_retrieve.py {' | '.join(steps)}")
-    steps[sys.argv[1]]()
+    args = sys.argv[1:]
+    if args == ["sample"]:
+        run_sample()
+    elif len(args) == 2 and args[0] == "retrieve" and args[1] in ("pilot", "all"):
+        run_retrieve(args[1])
+    else:
+        raise SystemExit("Usage: b1_sample_retrieve.py sample | retrieve pilot | retrieve all")

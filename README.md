@@ -24,7 +24,7 @@ Part B is also a test of responsible AI-assisted retrieval: how the documents ca
 | Folder or file | Content |
 |---|---|
 | `part_a_metadata/a1_extract.py` | Part A: document links, unique URLs, activities and the Part A measures |
-| `part_b_document_review/` | Part B (in progress): responsible retrieval practices and the retrieval journal |
+| `part_b_document_review/` | Part B (in progress): `b1_sample_retrieve.py` (sample and crawler), responsible retrieval practices and the retrieval journal |
 | `CRAWLER.md` | Information for website administrators about the crawler |
 | `config.py` | Paths and the few method settings, each with a comment |
 | `reference/` | IATI codelists and 2025 exchange rates, with their sources (`reference/README.md`) |
@@ -75,6 +75,18 @@ AIRWP_TRACE_DIR=/path/to/iati-network-traceability/outputs/bulk_2026-10-30
 .venv/bin/python part_a_metadata/a1_extract.py
 ```
 
+**Part B** (in progress). Drawing the sample makes no web requests:
+
+```bash
+.venv/bin/python part_b_document_review/b1_sample_retrieve.py sample
+```
+
+Retrieval requests publisher websites and is run only with the author's approval; see [`CRAWLER.md`](CRAWLER.md) and [`RESPONSIBLE_RETRIEVAL.md`](part_b_document_review/RESPONSIBLE_RETRIEVAL.md). It needs a contact address in `.env` (`AIRWP_CONTACT_EMAIL=...`):
+
+```bash
+.venv/bin/python part_b_document_review/b1_sample_retrieve.py retrieve pilot
+```
+
 **Results page**, after Part A:
 
 ```bash
@@ -83,7 +95,7 @@ cd report && quarto render results.qmd
 
 Each part's section renders only if that part's outputs exist. If the output folder has a new date, render with `quarto render results.qmd -P out_dir:../outputs/bulk_<date>`.
 
-**Tests** (about 1 second; no bulk copy needed):
+**Tests** (about 10 seconds; no bulk copy needed; the crawler is tested against a small web server on the same computer, so no request leaves it):
 
 ```bash
 .venv/bin/python -m pytest

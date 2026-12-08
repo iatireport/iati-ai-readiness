@@ -10,8 +10,8 @@ The crawler checks whether those linked documents can be retrieved and read by a
 
 ## What it does
 
-- Requests a sample of about 3,000 document addresses, drawn from all IATI publishers, **each once**. Most sites receive only a few requests.
-- Sends **one request at a time**, with at least **2 seconds** between requests to the same site, and slows down if a site answers that it is busy.
+- Requests a sample of about 3,000 document addresses, drawn from all IATI publishers, **each once**. Most sites receive only a few requests. A few file-hosting platforms that many publishers use receive more (the largest, several hundred), still one at a time and at least 2 seconds apart.
+- Sends **one request at a time**, with at least **2 seconds** between requests to the same site, or longer if your `robots.txt` sets a `Crawl-delay`. If a site answers that it is busy, the crawler waits as asked and tries once more.
 - Follows **`robots.txt`**. To exclude this crawler only, add:
 
   ```
@@ -20,7 +20,7 @@ The crawler checks whether those linked documents can be retrieved and read by a
   ```
 
 - Does not log in, solve CAPTCHAs, get around access controls or pretend to be a web browser. If a site refuses a request, that is recorded and the request is not repeated.
-- Stops downloads above 50 MB and gives up after 30 seconds.
+- Stops downloads above 50 MB, gives up if a site does not answer within 30 seconds, and stops any single download after 5 minutes.
 - Identifies itself in every request with the user agent `iati-ai-readiness/<version> (+https://github.com/iatireport/iati-ai-readiness/blob/master/CRAWLER.md; iatiresearch@gmail.com)` and the same address in the `From` header.
 
 ## When

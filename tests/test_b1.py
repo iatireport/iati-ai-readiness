@@ -30,3 +30,112 @@ def test_sample_rules():
     assert s["url"].str.startswith("https").all()  # only web addresses
     assert s["pilot"].sum() == min(config.PILOT_SIZE, len(s))
     assert s.equals(b1.draw_sample(made_up_urls().sample(frac=1, random_state=1)))  # same draw in any order
+
+
+# =============================================================================
+# The crawler, tested against a small web server on this computer only (127.0.0.1).
+# No request leaves the computer.
+# =============================================================================
+import http.server  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+import pytest  # noqa: E402
+
+PDF = b"%PDF-1.4 test document"
+SEEN = []  # (time, path, user agent, From) of every request the test server receives
+BUSY = {"count": 0}
+
+
+class FakeSite(http.server.BaseHTTPRequestHandler):
+    """Answers that imitate what publisher websites do."""
+
+    def do_GET(self):
+        SEEN.append((time.monotonic(), self.path, self.headers.get("User-Agent"), self.headers.get("From")))
+        routes = {
+            "/robots.txt": (200, "text/plain", b"User-agent: *\nDisallow: /private/\n"),
+            "/doc.pdf": (200, "application/pdf", PDF),
+            "/my%20report.pdf": (200, "application/pdf", PDF),
+            "/missing": (404, "text/html", b"<html>not here</html>"),
+            "/secret": (403, "text/html", b"<html>Forbidden</html>"),
+            "/login-page": (200, "text/html", b'<html><form><input type="password"></form></html>'),
+            "/challenge": (503, "text/html", b"<html><title>Just a moment...</title></html>"),
+            "/big": (200, "application/pdf", b"%PDF" + b"x" * 5000),
+            "/private/doc.pdf": (200, "application/pdf", PDF),
+        }
+        if self.path == "/redirect":
+            return self.reply(302, "text/html", b"", location="/doc.pdf")
+        if self.path == "/loop":
+            return self.reply(302, "text/html", b"", location="/loop")
+        if self.path == "/busy":  # first answer: come back in 1 second; then the file
+            BUSY["count"] += 1
+            if BUSY["count"] == 1:
+                return self.reply(429, "text/plain", b"slow down", retry_after="1")
+            return self.reply(200, "application/pdf", PDF)
+        if self.path == "/slow":
+            time.sleep(2)
+        self.reply(*routes.get(self.path, (404, "text/html", b"")))
+
+    def reply(self, status, ctype, body, location=None, retry_after=None):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        if location:
+            self.send_header("Location", location)
+        if retry_after:
+            self.send_header("Retry-After", retry_after)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):  # keep the test output quiet
+        pass
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    """Start the test server; make waits and limits small so the test runs in a few seconds."""
+    monkeypatch.setattr(config, "MIN_SECONDS_PER_HOST", 0.2)
+    monkeypatch.setattr(config, "TIMEOUT_SECONDS", 1)
+    monkeypatch.setattr(config, "MAX_BYTES", 1000)
+    monkeypatch.setattr(config, "MAX_REDIRECTS", 3)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeSite)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    SEEN.clear()
+    BUSY["count"] = 0
+    yield f"http://127.0.0.1:{server.server_port}", b1.Crawler("test@example.org", tmp_path)
+    server.shutdown()
+
+
+def test_outcomes(site):
+    base, crawler = site
+    expected = {
+        "/doc.pdf": "retrieved", "/my report.pdf": "retrieved", "/redirect": "retrieved",
+        "/missing": "not_found", "/secret": "forbidden", "/login-page": "login_required",
+        "/challenge": "bot_challenge", "/big": "too_large", "/private/doc.pdf": "blocked_by_robots",
+        "/loop": "too_many_redirects", "/slow": "timeout", "/busy": "retrieved",
+    }
+    got = {path: crawler.fetch(base + path) for path in expected}
+    assert {p: r["outcome"] for p, r in got.items()} == expected
+    assert got["/my report.pdf"]["url_encoded"] and got["/my report.pdf"]["request_url"].endswith("my%20report.pdf")
+    assert got["/redirect"]["n_redirects"] == 1 and got["/doc.pdf"]["sniffed_type"] == "pdf"
+    assert (crawler.cache / got["/doc.pdf"]["file"]).read_bytes() == PDF
+    assert not any(path.startswith("/private/") for _, path, _, _ in SEEN)  # robots.txt was obeyed
+
+
+def test_identifies_itself_and_waits(site):
+    base, crawler = site
+    for path in ["/doc.pdf", "/missing", "/secret"]:
+        crawler.fetch(base + path)
+    agents = {agent for _, _, agent, _ in SEEN}
+    assert agents == {config.user_agent("test@example.org")} and "Mozilla" not in agents.pop()
+    assert {sender for _, _, _, sender in SEEN} == {"test@example.org"}
+    times = [t for t, _, _, _ in SEEN]
+    assert all(b - a >= 0.19 for a, b in zip(times, times[1:]))  # at least MIN_SECONDS_PER_HOST apart
+    assert [path for _, path, _, _ in SEEN].count("/robots.txt") == 1  # read once per site
+
+
+def test_excluded_host_is_never_requested(site, monkeypatch):
+    base, crawler = site
+    monkeypatch.setattr(config, "EXCLUDED_HOSTS", {"127.0.0.1"})
+    assert crawler.fetch(base + "/doc.pdf")["outcome"] == "excluded_on_request"
+    assert SEEN == []

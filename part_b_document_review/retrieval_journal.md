@@ -40,3 +40,12 @@ After the repository was published, the assistant checked that two GitHub links 
 Drew the sample of 3,222 URLs on 340 hosts from Part A's table of unique URLs, with a fixed seed (see `METHODS.md`). No web requests. A large part of the sample is hosted on shared platforms rather than on publishers' own websites: AidStream's file store (870 URLs), Akvo RSR (265), IATI Publisher's file store (87) and Google Drive (87). Five URLs are on IATI's own sites. 65 sampled URLs contain spaces, which are not valid in a web address.
 
 *For the findings:* the load of a crawl falls mostly on a few shared platforms, not spread across publishers. How these platforms respond to automated access matters for many small publishers at once. IATI's own services are among them.
+
+### 8 December 2026, Assistant: crawler written and tested on this computer only
+
+Wrote the retrieval step of `b1_sample_retrieve.py` and tested it against a small web server running on the same computer (address 127.0.0.1), which imitates the situations met on publisher sites: a PDF, a URL with a space, a redirect and a redirect loop, a missing page, a refusal, a log-in page, a bot check, a busy site, a file that is too large, a slow site and a `robots.txt` rule. No request left the computer. The tests also check that every request carries the project's user agent and contact address, that requests to one host are at least the minimum time apart, that `robots.txt` is obeyed, and that an excluded host is never contacted.
+
+The first test run took over a minute and showed a flaw: a bot check sent with status 503 ("unavailable") was first treated as a busy site, so the crawler waited 60 seconds and tried again before recording the bot check. On real sites this would have meant a pointless wait and a second request to a site that had already said no. The crawler now reads the page before deciding to wait.
+
+*For the findings:* polite rules can conflict. "Wait and retry when a site is busy" and "do not press a site that refuses automated access" need a clear order, and only testing showed it. Testing a crawler locally, before any real request, is part of responsible retrieval.
+

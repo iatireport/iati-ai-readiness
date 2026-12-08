@@ -7,6 +7,8 @@ The .env file is never committed (see .gitignore).
     AIRWP_BULK_DIR    folder of the Bulk Data Service copy (holds datasets-minimal.json)
     AIRWP_TRACE_DIR   output folder of the traceability pipeline for the same copy
     AIRWP_OUTPUT_DIR  folder where the outputs of this run are written
+    AIRWP_CACHE_DIR   folder where Part B stores the retrieved files (never committed)
+    AIRWP_CONTACT_EMAIL  contact address sent by the crawler (Part B)
 """
 
 import json
@@ -61,6 +63,11 @@ def output_dir(part: str) -> Path:
     """outputs/bulk_<index date>/<part>/, for part "part_a" or "part_b"."""
     base = os.environ.get("AIRWP_OUTPUT_DIR") or HERE / "outputs" / f"bulk_{index_date()}"
     return Path(base) / part
+
+
+def cache_dir() -> Path:
+    """cache/bulk_<index date>/: the files retrieved in Part B. Never committed or shared."""
+    return Path(os.environ.get("AIRWP_CACHE_DIR") or HERE / "cache" / f"bulk_{index_date()}")
 
 
 # =============================================================================
@@ -146,7 +153,11 @@ PILOT_SIZE = 50  # the pilot takes sampled URLs in turn from each stratum until 
 SAMPLE_SEED = 20261030  # fixed, so the same sample is drawn every time
 
 MIN_SECONDS_PER_HOST = 2  # at least this long between two requests to the same host
-TIMEOUT_SECONDS = 30
+TIMEOUT_SECONDS = 30  # give up if a site does not answer within this time
+DOWNLOAD_SECONDS = 300  # stop any single download after this time
 MAX_BYTES = 50 * 1024 * 1024  # downloads stop above 50 MB
+MAX_REDIRECTS = 10
+MAX_WAIT_SECONDS = 300  # longest wait when a site asks us to come back later (HTTP 429 or 503)
+MAX_CRAWL_DELAY = 60  # a robots.txt Crawl-delay up to this is followed; a longer one means the site is skipped
 # Hosts that asked to be left out: never requested. Each one is dated in METHODS.md.
 EXCLUDED_HOSTS: set[str] = set()
