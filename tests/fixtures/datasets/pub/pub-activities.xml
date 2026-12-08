@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<iati-activities version="2.03">
+  <iati-activity>
+    <iati-identifier>XM-TEST-1</iati-identifier>
+    <reporting-org ref="XM-TEST" type="10"/>
+    <document-link url=" https://example.org/a.pdf " format="application/pdf">
+      <title><narrative>Appraisal</narrative></title>
+      <category code="A01"/>
+      <language code="en"/>
+      <document-date iso-date="2025-06-01"/>
+    </document-link>
+    <document-link url="http://example.org/annual-report" format="PDF">
+      <title><narrative/></title>
+      <category code="B01"/>
+      <category code="Z99"/>
+      <document-date iso-date="2099-01-01"/>
+    </document-link>
+    <result type="1">
+      <document-link url="https://example.org/results.pdf" format="application/pdf"/>
+    </result>
+  </iati-activity>
+  <iati-activity>
+    <iati-identifier>XM-TEST-2</iati-identifier>
+    <reporting-org ref="XM-TEST" type="10"/>
+  </iati-activity>
+  <iati-activity>
+    <iati-identifier>XM-TEST-3</iati-identifier>
+    <reporting-org ref="XM-TEST" type="10"/>
+    <document-link url="www.example.org/no-scheme" format="text/html">
+      <title>Version 1 title</title>
+      <category code="A07"/>
+      <language code="fr"/>
+      <document-date iso-date="2024-11-15T00:00:00Z"/>
+    </document-link>
+  </iati-activity>
+</iati-activities>

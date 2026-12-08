@@ -1,0 +1,32 @@
+# Python environment and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# IATI data, downloaded documents, extracted text and outputs (never committed)
+outputs/
+iati-data/
+cache/
+*.parquet
+*.log
+
+# Secrets
+.env
+
+# Word files (drafts of the paper are kept outside this repository)
+*.docx
+~$*.docx
+
+# Rendered report
+report/*.html
+report/*_files/
+
+# macOS and R
+.DS_Store
+.Rhistory
+.RData
+.Rproj.user/
+
+# Working notes for the next session (not part of the repository)
+prompt_for_next_chat.md

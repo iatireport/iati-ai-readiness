@@ -1,0 +1,545 @@
+---
+title: "AI readiness of IATI documents: results"
+subtitle: "Documents linked to IATI activities, from the IATI Bulk Data Service copy of 30 October 2026"
+date: today
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    embed-resources: true
+    fig-width: 8
+    fig-height: 4.5
+execute:
+  echo: false
+  warning: false
+  message: false
+params:
+  out_dir: "../outputs/bulk_2026-10-30"
+---
+
+```{r setup}
+# Reads only the pipeline outputs. Part A and Part B each render only if their own
+# outputs exist, so either part can be reported without the other.
+library(tidyverse)
+library(arrow)
+library(jsonlite)
+library(knitr)
+
+out <- params$out_dir
+dir_a <- file.path(out, "part_a")
+dir_b <- file.path(out, "part_b")
+has_a <- file.exists(file.path(dir_a, "indicators_a.csv"))
+has_b <- file.exists(file.path(dir_b, "indicators_b.csv"))
+
+theme_set(theme_minimal(base_size = 11) +
+  theme(panel.grid.minor = element_blank(), legend.position = "bottom", plot.title.position = "plot"))
+# CSV files are read with na = "" so that the text "NA" (Namibia) is never missing
+rd <- function(f) read_csv(f, na = "", show_col_types = FALSE)
+fmt <- function(x) format(round(x), big.mark = ",", scientific = FALSE, trim = TRUE)
+pct <- function(x, d = 1) paste0(formatC(100 * x, format = "f", digits = d), "%")
+pct_n <- function(num, den) ifelse(den > 0, paste0(pct(num / den), " (", fmt(num), " of ", fmt(den), ")"), "n/a")
+usd_bn <- function(x) paste0("$", formatC(x / 1e9, format = "f", digits = 1), "bn")
+```
+
+This page reports the assessment of documents linked to IATI activity records (the `document-link` element), as defined in Section 3 of the working paper. It has two parts, kept separate:
+
+- **Part A, metadata analysis.** All document links in the bulk copy, using only the IATI data. No web access.
+- **Part B, document retrieval and AI-assisted review.** A sample of the documents, retrieved from publisher websites and read.
+
+Method decisions are recorded in `METHODS.md`.
+
+::: {.callout-note appearance="simple"}
+## How this page is made
+
+This page comes directly from the results pipeline. It is rendered from `report/results.qmd`, which reads the output files written by the pipeline's scripts and computes every number, table and figure from them when the page is rendered. No result is typed in by hand. The short descriptive notes on specific publishers were checked by hand against the data, as the code says. The code, the method decisions and this page's source are in the repository: [github.com/iatireport/iati-ai-readiness](https://github.com/iatireport/iati-ai-readiness).
+
+```{r provenance, results = "asis"}
+if (has_a) {
+  m <- fromJSON(file.path(dir_a, "run_manifest_a.json"))
+  cat(sprintf("Part A: outputs of `part_a_metadata/a1_extract.py`, code version %s, run finished %s (UTC). Bulk Data Service copy: index created %s.\n",
+              m$code_version %||% "not recorded", str_replace(str_sub(m$run_finished, 1, 16), "T", " "),
+              str_replace(str_sub(m$index_created, 1, 16), "T", " ")))
+}
+```
+:::
+
+# Part A: metadata analysis
+
+```{r a-missing, eval = !has_a, results = "asis"}
+cat("*Part A has not been run: run `part_a_metadata/a1_extract.py` first.*\n")
+```
+
+```{r a-data, eval = has_a}
+man_a <- fromJSON(file.path(dir_a, "run_manifest_a.json"))
+ind_a <- rd(file.path(dir_a, "indicators_a.csv"))
+acts <- read_parquet(file.path(dir_a, "activities.parquet"),
+                     col_select = c(publisher_folder, publisher_group, has_link, is_active))
+links <- read_parquet(file.path(dir_a, "links.parquet"),
+  col_select = c(publisher_folder, publisher_group, parent, format, categories, has_description,
+                 url, is_web_url, has_title, has_category, has_language, has_date, has_all_four,
+                 category_valid, category_wrong_level, iati_identifier,
+                 format_valid, has_format, date_plausible, widely_reused, licence_id, license_stated))
+urls <- read_parquet(file.path(dir_a, "urls.parquet"))
+# Publisher groups in order of their number of activities
+grp_order <- ind_a |> filter(indicator == "A0.1", publisher_group != "All") |>
+  arrange(desc(denominator)) |> pull(publisher_group)
+```
+
+```{r a-summary, eval = has_a, results = "asis"}
+cat(sprintf(paste0(
+  "The bulk copy (index created %s) holds %s document links. Of these, %s are in the activity copies kept ",
+  "by the traceability pipeline (one copy per activity) and %s are in organization files. The activity links ",
+  "point to %s unique URLs. Measures are reported overall and by publisher group, the IATI organization type ",
+  "of the reporting organization, as in the network working paper. Shares with a denominator below 30 are ",
+  "marked with an asterisk.\n"),
+  str_sub(man_a$index_created, 1, 10), fmt(man_a$document_links_all), fmt(man_a$activity_links_kept),
+  fmt(man_a$organization_links), fmt(man_a$unique_urls)))
+```
+
+## What "documents" are in IATI data
+
+IATI does not hold documents. An IATI activity record is structured data: who funds what, where, when, with how much money, and with what results. Next to these fields, a publisher can add any number of **document links**. Each one is a `document-link` element that gives the web address (URL) of a file or page on the publisher's own website, or another site, and a short description of it. The document itself stays on that website. It is not copied into IATI, the IATI Registry or the Bulk Data Service. So "the documents in IATI data" means two different things:
+
+- **The link and its metadata**, which are in the IATI data and can be analyzed for every activity. That is Part A.
+- **The file the link points to**, which has to be fetched from the publisher's website and may have moved, changed or gone. That is Part B.
+
+A document link looks like this in an activity file (an illustrative example):
+
+```xml
+<document-link url="https://www.example.org/projects/P123/evaluation.pdf" format="application/pdf">
+  <title><narrative>Mid-term evaluation of the water project</narrative></title>
+  <description><narrative>Independent mid-term review, 2025</narrative></description>
+  <category code="A07"/>
+  <language code="en"/>
+  <document-date iso-date="2025-06-30"/>
+</document-link>
+```
+
+| Part of the link | What it holds | In the IATI Standard |
+|---|---|---|
+| `url` | Web address of the file or page | Required |
+| `format` | Declared file type, as a media type (for example `application/pdf` or `text/html`), from the FileFormat codelist | Required |
+| `title` | Title of the document, possibly in several languages | Required |
+| `category` | What kind of document it is, from the DocumentCategory codelist: A codes for activity documents (for example A07 Review of project performance and evaluation), B codes for organization documents (for example B01 Annual report). A link can have several | Required (one or more) |
+| `language` | Language of the document (ISO 639-1 code, for example `en`); can be repeated | Optional |
+| `document-date` | Date of publication of the document | Optional |
+| `description` | A longer description | Optional |
+
+The IATI Standard does not check whether the URL works, whether the file is of the declared format, or whether the document is about the activity. These are the questions of the levels below. The dataset license recorded in the IATI Registry applies to the IATI data, not to the linked documents, which carry their own terms (if any).
+
+**Where document links sit.** Most links are attached to the activity as a whole. Since version 2.03 of the Standard, a link can also be attached to a result, an indicator, or an indicator's baseline, target or actual value, for example a survey report that supports a reported result. Publishers also add document links to their **organization files** (one per publisher, separate from activity files), usually for organization-wide material such as annual reports, strategies and audits. Part A reports these separately.
+
+```{r a-docs-where, eval = has_a}
+links |>
+  count(parent) |>
+  mutate(Where = recode(parent, `iati-activity` = "Activity as a whole", result = "Result", indicator = "Indicator",
+                        baseline = "Indicator baseline", target = "Indicator target", actual = "Indicator actual value"),
+         Where = factor(Where, c("Activity as a whole", "Result", "Indicator", "Indicator baseline",
+                                 "Indicator target", "Indicator actual value"))) |>
+  arrange(Where) |>
+  bind_rows(tibble(Where = "Organization files (separate)", n = man_a$organization_links)) |>
+  transmute(`Link attached to` = Where, Links = fmt(n),
+            Share = if_else(row_number() <= n() - 1, pct(n / sum(n[-length(n)]), 2), "")) |>
+  kable(caption = paste("Table A0a. Where document links sit. Unit: document link. Share: of links in kept",
+                        "activities; organization-file links are counted separately."))
+```
+
+**What the links point to.** The declared format and category give a first picture of what is behind the links. More than half of all links declare a web page (`text/html`) rather than a file, so the "document" is often a project page on the publisher's website rather than a report. Part B checks what is actually returned.
+
+```{r a-docs-what, eval = has_a}
+fmt_group <- function(f) case_when(
+  is.na(f) | f == "" ~ "Not given",
+  f == "text/html" ~ "Web page (text/html)",
+  f == "application/pdf" ~ "PDF",
+  str_detect(f, "msword|wordprocessing|opendocument\\.text$|^text/plain|rtf") ~ "Word processing or plain text",
+  str_detect(f, "excel|spreadsheet|^text/csv") ~ "Spreadsheet",
+  str_starts(f, "image/") ~ "Image",
+  TRUE ~ "Other")
+links |>
+  count(Format = fmt_group(format)) |>
+  mutate(Share = pct(n / sum(n)), Links = fmt(n)) |>
+  arrange(desc(n)) |>
+  select(`Declared format` = Format, Links, Share) |>
+  kable(caption = paste("Table A0b. Declared format of document links in kept activities, grouped. Unit: document",
+                        "link. Denominator: all links in kept activities. Other includes technical types such as",
+                        "application/http, which name a protocol rather than a file type."))
+
+cat_names <- rd(file.path("..", "reference", "DocumentCategory.csv")) |> select(code, name)
+links |>
+  filter(!is.na(categories)) |>
+  mutate(code = str_split(categories, ";")) |>
+  select(code) |> unnest(code) |>
+  count(code, sort = TRUE) |>
+  slice_head(n = 12) |>
+  left_join(cat_names, by = "code") |>
+  mutate(Share = pct(n / sum(!is.na(links$categories))), n = fmt(n)) |>
+  select(Code = code, Category = name, Links = n, `Share of links with a category` = Share) |>
+  kable(caption = paste("Table A0c. The twelve most common document categories on links in kept activities.",
+                        "Unit: document link. Denominator: links with at least one category. A link can have",
+                        "several categories, so the shares add up to more than 100%."))
+```
+
+## What the levels mean in Part A
+
+The paper rates documents on six levels of AI readiness (Table 3 of the paper). Each level builds on the ones below it. Part A uses only the IATI data, so it can test some levels fully, some only in part, and some not at all. The rest needs the documents themselves (Part B).
+
+| Level | What it asks | What Part A checks | Left to Part B |
+|---|---|---|---|
+| **0. Declared** | Is there a document link at all? | The activity has at least one document link (also as a share of 2025 spending) | Nothing |
+| **1. Retrievable** | Does the URL return the intended file? | Form only: the URL is a web address (http or https) | Whether the file can actually be downloaded |
+| **2. Parseable** | Can a machine extract the text? | Not tested | All of it |
+| **3. Described** | Is the document's metadata present, accurate and current? | Title, category, language and date provided; category and format codes valid; date plausible; a recent document for active activities | Whether the declared language matches the text |
+| **4. Attributable** | Is the document specific to the activity? | The URL is used by 10 activities or fewer (a URL shared by many activities is usually general material) | Whether the text names the activity |
+| **5. Informative** | Does the document add information to the record? | Not tested | All of it |
+| **Governance** | Are reuse terms stated? | The IATI dataset states a license (the license of the data, not of the document) | Whether the document states its own terms; personal data |
+
+```{r a-level-names, eval = has_a}
+# Level names from Table 3 of the paper, with what Part A can measure of each
+level_name <- c("0" = "0. Declared", "1" = "1. Retrievable (form of URL only)",
+                "3" = "3. Described (metadata)", "4" = "4. Attributable (URL reuse only)",
+                "Governance" = "Governance (dataset license)")
+```
+
+## Measures by level
+
+```{r a-table-overall, eval = has_a}
+spend_note <- paste(
+  "2025 spending: disbursements and expenditure dated in 2025, converted to US dollars with OECD DAC",
+  "2025 annual exchange rates. Left out: spending in currencies without a DAC rate (1.1% of transactions,",
+  "mostly the African Development Bank, which reports in IMF Special Drawing Rights), and one activity with",
+  "clearly wrong values (MZ-MOJ-100717344-PAJMoz)."
+)
+ind_a |>
+  filter(publisher_group == "All") |>
+  mutate(scope = if_else(scope == "activity links", "Activity links", "Organization links"),
+         Unit = case_when(unit == "USD" ~ "US dollars", unit == "activity" ~ "Activities", TRUE ~ "Links"),
+         Result = pct_n(numerator, denominator),
+         Result = if_else(unit == "USD", paste0(pct(numerator / denominator), " (", usd_bn(numerator), " of ",
+                                                usd_bn(denominator), ")"), Result)) |>
+  arrange(scope, level, indicator == "A3.10") |>  # activity-level measure last within Level 3
+  mutate(level = level_name[level]) |>
+  select(Scope = scope, Level = level, Measure = label, Unit, Result) |>
+  kable(caption = paste(
+    "Table A1. Part A measures, all publishers. Unit: activity, US dollar or document link, as shown.",
+    "Denominator: all kept activities or all links, unless the measure names a narrower base.", spend_note))
+```
+
+## By publisher group
+
+```{r a-table-groups, eval = has_a}
+show <- c(A0.1 = "Activities with a link", A0.2 = "2025 spending in them", A3.5 = "Title, category, language and date",
+          A3.10 = "Active activities with a recent document", A4.1 = "Links to URLs used by >10 activities",
+          AG.1 = "Dataset states a license")
+ind_a |>
+  filter(scope == "activity links", indicator %in% names(show), publisher_group != "All") |>
+  mutate(cell = if_else(is.na(share), "n/a", paste0(pct(share), if_else(small_base, "*", "")))) |>
+  select(publisher_group, indicator, cell) |>
+  pivot_wider(names_from = indicator, values_from = cell) |>
+  left_join(ind_a |> filter(indicator == "A0.1") |> select(publisher_group, Activities = denominator), by = "publisher_group") |>
+  left_join(ind_a |> filter(indicator == "A3.1", scope == "activity links") |>
+              select(publisher_group, Links = denominator), by = "publisher_group") |>
+  mutate(publisher_group = factor(publisher_group, grp_order)) |>
+  arrange(publisher_group) |>
+  mutate(Activities = fmt(Activities), Links = fmt(Links)) |>
+  select(`Publisher group` = publisher_group, Activities, Links, any_of(names(show))) |>
+  rename_with(~ show[.x], any_of(names(show))) |>
+  kable(align = "lrrrrrrrr", caption = paste(
+    "Table A2. Part A measures by publisher group. Units and denominators: activities with a link, of all kept",
+    "activities; 2025 spending (US dollars) in them, of all 2025 spending (exclusions as in Table A1); links with all",
+    "four metadata items, of all links; active activities with a document dated in the last 24 months, of active",
+    "activities with a link; links to a URL used by more than 10 activities, of links with a URL; links from a dataset",
+    "that states a license, of all links. * denominator below 30."))
+```
+
+```{r a-fig-level0, eval = has_a, fig.height = 5}
+ind_a |>
+  filter(indicator %in% c("A0.1", "A0.2"), publisher_group != "All", !small_base) |>
+  mutate(measure = if_else(indicator == "A0.1", "Activities", "2025 spending (US dollars)"),
+         publisher_group = factor(publisher_group, rev(grp_order))) |>
+  ggplot(aes(share, publisher_group, colour = measure)) +
+  geom_point(size = 3) +
+  scale_x_continuous(labels = scales::percent, limits = c(0, 1)) +
+  scale_colour_manual(values = c(Activities = "#2a78d6", `2025 spending (US dollars)` = "#e8743b"),
+                      breaks = c("Activities", "2025 spending (US dollars)"), name = NULL) +
+  labs(x = "Share with at least one document link", y = NULL)
+```
+
+*Figure A1. Level 0, Declared (a document link is present): share of activities, and of 2025 spending, in activities with at least one document link, by publisher group. Unit: activity, and US dollar. Denominator: all kept activities of the group, and all 2025 spending of the group (exclusions as in Table A1). Groups with fewer than 30 activities (or, for spending, fewer than 30 activities with spending) are left out.*
+
+## How far links get on the metadata
+
+```{r a-cascade, eval = has_a, fig.height = 8, fig.width = 9}
+# Each step keeps the links that passed the steps before it (Table 3: each level depends on those below)
+steps <- links |>
+  mutate(s1 = is_web_url,
+         s3 = s1 & has_all_four & category_valid & has_format & format_valid & date_plausible,
+         s4 = s3 & !widely_reused)
+cascade <- function(d) tibble(
+  step = factor(c("Link in a kept activity", "URL is a web address", "Metadata complete and valid",
+                  "URL specific (used by 10 activities or fewer)"),
+                c("Link in a kept activity", "URL is a web address", "Metadata complete and valid",
+                  "URL specific (used by 10 activities or fewer)")),
+  level = level_name[c("0", "1", "3", "4")],
+  n = c(nrow(d), sum(d$s1), sum(d$s3), sum(d$s4)), share = n / nrow(d))
+casc <- bind_rows(
+  cascade(steps) |> mutate(publisher_group = "All"),
+  steps |> group_by(publisher_group) |> filter(n() >= 1000) |>
+    group_modify(~ cascade(.x)) |> ungroup())
+casc |>
+  mutate(publisher_group = factor(publisher_group, c("All", grp_order))) |>
+  # Horizontal bars, so each bar can carry its level name; first step at the top
+  ggplot(aes(share, fct_rev(step))) +
+  geom_col(fill = "#2a78d6", width = 0.7) +
+  geom_text(aes(label = pct(share, 0)), hjust = -0.15, size = 3) +
+  facet_wrap(~publisher_group, ncol = 3) +
+  scale_x_continuous(labels = scales::percent, limits = c(0, 1.25), breaks = c(0, 0.5, 1)) +
+  scale_y_discrete(labels = c(
+    "Link in a kept activity" = "0. Declared:\nlink in a kept activity",
+    "URL is a web address" = "1. Retrievable (form):\nURL is http(s)",
+    "Metadata complete and valid" = "3. Described:\nmetadata complete and valid",
+    "URL specific (used by 10 activities or fewer)" = "4. Attributable:\nURL used by 10 activities or fewer")) +
+  labs(x = "Share of links", y = NULL)
+```
+
+*Figure A2. Share of document links that reach each level on the metadata alone, all publishers and by publisher group (groups with at least 1,000 links). Unit: document link in a kept activity. Denominator: all links of the group. Each bar keeps the links that passed the bars above it: **0. Declared**, every link in a kept activity; **1. Retrievable**, form only: the URL is an http or https address; **3. Described**, title, category, language and date provided, category and format codes valid, date plausible; **4. Attributable**, URL reuse only: the URL is used by 10 activities or fewer. Level 2 (Parseable) and Level 5 (Informative) cannot be tested from metadata and are left out. Whether a file can actually be retrieved and read, and the rest of Levels 3 and 4, need the documents themselves (Part B).*
+
+```{r a-cascade-table, eval = has_a}
+casc |>
+  filter(publisher_group == "All") |>
+  transmute(Level = level, Step = step, Links = fmt(n), Share = pct(share)) |>
+  kable(caption = "Table A3. Figure A2 for all publishers. Unit: document link. Denominator: all links in kept activities.")
+```
+
+## Reuse of URLs across activities
+
+```{r a-reuse, eval = has_a, fig.height = 5}
+reuse <- links |>
+  filter(!is.na(url)) |>
+  left_join(urls |> select(url, n_activities), by = "url") |>
+  mutate(band = cut(n_activities, c(0, 1, 10, 100, 1000, Inf),
+                    labels = c("1 activity", "2 to 10", "11 to 100", "101 to 1,000", "More than 1,000")))
+reuse |>
+  filter(publisher_group %in% (count(reuse, publisher_group) |> filter(n >= 1000) |> pull(publisher_group))) |>
+  count(publisher_group, band) |>
+  group_by(publisher_group) |> mutate(share = n / sum(n)) |> ungroup() |>
+  mutate(publisher_group = factor(publisher_group, rev(grp_order))) |>
+  ggplot(aes(share, publisher_group, fill = band)) +
+  geom_col(position = position_stack(reverse = TRUE)) +
+  scale_x_continuous(labels = scales::percent) +
+  scale_fill_manual(values = c("#2f9e6e", "#9fd4b9", "#f2c4a8", "#e8743b", "#a3401a"), name = "URL used by") +
+  labs(x = "Share of links", y = NULL)
+```
+
+*Figure A3. Level 4, Attributable (URL reuse only): a URL linked to by many activities is usually general material rather than a document about one activity. Document links by the number of kept activities that link to the same URL, by publisher group (groups with at least 1,000 links). Unit: document link with a URL. Denominator: all links with a URL of the group.*
+
+```{r a-reuse-top, eval = has_a}
+urls |>
+  slice_max(n_activities, n = 10, with_ties = FALSE) |>
+  transmute(URL = str_trunc(url, 80), Activities = fmt(n_activities), Publisher = main_publisher) |>
+  kable(caption = paste("Table A4. The ten URLs linked to by the most activities. Unit: unique URL.",
+                        "Activities: kept activities that link to the URL. Publisher: the publisher with most links to it."))
+```
+
+## Organization-file links
+
+```{r a-org, eval = has_a}
+ind_a |>
+  filter(scope == "organization links", publisher_group == "All") |>
+  transmute(Level = level_name[level], Measure = label, Result = pct_n(numerator, denominator)) |>
+  kable(caption = paste("Table A5. Measures for document links in organization files, which usually point to",
+                        "organization-wide material such as annual reports and strategies. Unit: document link.",
+                        "Denominator: all organization-file links, unless the measure names a narrower base."))
+```
+
+## Dataset licenses
+
+```{r a-licenses, eval = has_a}
+links |>
+  mutate(licence_id = if_else(licence_id == "", "(none given)", licence_id)) |>
+  count(licence_id, sort = TRUE) |>
+  mutate(Share = pct(n / sum(n)), n = fmt(n)) |>
+  slice_head(n = 12) |>
+  select(`License (licence_id)` = licence_id, Links = n, Share) |>
+  kable(caption = paste("Table A6. Governance (dataset license): license of the dataset each link comes from, as recorded",
+                        "in the IATI Registry (licence_id). Unit: document link in a kept activity. Denominator:",
+                        "all such links. The twelve most common licenses. This is the license of the IATI data,",
+                        "not of the linked document."))
+```
+
+## Publishers
+
+A few publishers account for most document links, so their practice drives the overall results. Table A8 shows the ten publishers with the most links, and Table A9 the ten with the best link metadata. Table A10 shows, for each metadata issue, which publishers account for most of the links affected.
+
+```{r a-pub-data, eval = has_a}
+# Publisher names from the traceability pipeline (the folder named in the Part A manifest);
+# the registry folder name is used if that file is not available.
+pub_file <- file.path(man_a$traceability_outputs, "publishers.parquet")
+pub_names <- if (file.exists(pub_file)) {
+  read_parquet(pub_file, col_select = c(publisher_folder, publisher_name))
+} else tibble(publisher_folder = character(), publisher_name = character())
+pubq <- steps |>
+  group_by(publisher_folder) |>
+  summarise(group = first(publisher_group), links = n(), urls = n_distinct(url, na.rm = TRUE),
+            web = mean(is_web_url), date = mean(has_date), language = mean(has_language),
+            metadata_ok = mean(s3), level4 = mean(s4), reused = mean(widely_reused, na.rm = TRUE),
+            license = mean(license_stated),
+            wrong_level = mean(category_wrong_level)) |>
+  left_join(acts |> filter(has_link) |> count(publisher_folder, name = "activities"), by = "publisher_folder") |>
+  left_join(pub_names, by = "publisher_folder") |>
+  mutate(name = coalesce(publisher_name, publisher_folder)) |>
+  arrange(desc(links))
+top10 <- slice_head(pubq, n = 10)
+```
+
+```{r a-pub-top10, eval = has_a}
+top10 |>
+  transmute(Publisher = name, `Publisher group` = group, `Activities with a link` = fmt(activities),
+            Links = fmt(links), `Share of all links` = pct(links / nrow(steps)), `Unique URLs` = fmt(urls),
+            `Date given` = pct(date, 0), `Metadata complete and valid` = pct(metadata_ok, 0),
+            `To URLs used by >10 activities` = pct(reused, 0),
+            `Organization category on activity link` = pct(wrong_level, 0)) |>
+  kable(align = "llrrrrrrrr", caption = paste0(
+    "Table A8. The ten publishers with the most document links. Together they hold ",
+    pct(sum(top10$links) / nrow(steps)), " of all links in kept activities. Unit: document link, except activities ",
+    "with a link and unique URLs. Shares are of the publisher's links. Metadata complete and valid: Level 3, ",
+    "Described, as in Figure A2. Organization category on activity link: a B code of the DocumentCategory ",
+    "codelist (for example B02, Institutional strategy paper) on a link in an activity."))
+```
+
+```{r a-pub-best, eval = has_a}
+min_links <- 500  # smaller publishers are left out of the ranking, so a handful of links cannot top it
+best <- pubq |> filter(links >= min_links) |> arrange(desc(level4), desc(links))
+best |>
+  slice_head(n = 10) |>
+  transmute(Publisher = name, `Publisher group` = group, `Activities with a link` = fmt(activities),
+            Links = fmt(links), `Unique URLs` = fmt(urls), `Date given` = pct(date, 0),
+            `3. Described: metadata complete and valid` = pct(metadata_ok),
+            `4. Attributable: also URL used by 10 activities or fewer` = pct(level4)) |>
+  kable(align = "llrrrrrr", caption = paste0(
+    "Table A9. The ten publishers with the best link metadata: the highest share of links that reach Level 4 ",
+    "on the metadata (the last bar of Figure A2), of the ", nrow(best), " publishers with at least ",
+    fmt(min_links), " links. Ties are ordered by number of links. Unit: document link, except activities with a ",
+    "link and unique URLs. Shares are of the publisher's links. Part A tests only the metadata: whether these ",
+    "documents can be retrieved and read is tested in Part B."))
+```
+
+```{r a-pub-small, eval = has_a, results = "asis"}
+# Smaller publishers (50 to 499 links) with at least 95% of links at Level 4 on the metadata
+small <- pubq |> filter(links >= 50, links < min_links, level4 >= 0.95) |> arrange(desc(level4), desc(links))
+no_lic <- filter(small, license < 1)
+cat(sprintf(paste0(
+  "**Smaller publishers with good link metadata.** Table A9 leaves out publishers with fewer than %s links. ",
+  "Among the %s publishers with 50 to %s links, %s have at least 95%% of their links at Level 4 on the metadata: ",
+  "%s. By publisher group: %s.%s\n"),
+  fmt(min_links), sum(pubq$links >= 50 & pubq$links < min_links), fmt(min_links - 1), nrow(small),
+  paste0(small$name, " (", fmt(small$links), " links, ", pct(small$level4, 0), ")", collapse = "; "),
+  count(small, group, sort = TRUE) |> with(paste0(group, " ", n, collapse = ", ")),
+  if (nrow(no_lic)) paste0(" Of these, ", nrow(no_lic), " (", paste(no_lic$name, collapse = " and "),
+                           ") publish datasets that state no license (Table A10).") else ""))
+```
+
+```{r a-pub-issues, eval = has_a}
+issues <- list(
+  "No document date" = !steps$has_date,
+  "No language" = !steps$has_language,
+  "No title" = !steps$has_title,
+  "Organization category on an activity link" = steps$category_wrong_level,
+  "URL used by more than 10 activities" = coalesce(steps$widely_reused, FALSE),
+  "URL is not a web address" = !steps$is_web_url,
+  "Format code not valid" = steps$has_format & !steps$format_valid,
+  "Dataset states no license" = !steps$license_stated)
+main_pubs <- function(bad) {
+  steps |> filter(bad) |> count(publisher_folder, sort = TRUE) |>
+    mutate(share = n / sum(n)) |> slice_head(n = 3) |>
+    left_join(pubq |> select(publisher_folder, name), by = "publisher_folder") |>
+    with(paste0(name, " (", pct(share, 0), ")", collapse = "; "))
+}
+imap(issues, \(bad, issue) tibble(
+  Issue = issue, Links = fmt(sum(bad)), `Share of all links` = pct(mean(bad)),
+  Publishers = fmt(n_distinct(steps$publisher_folder[bad])),
+  `Main publishers (share of the links with the issue)` = if (sum(bad) > 0) main_pubs(bad) else "")) |>
+  list_rbind() |>
+  kable(caption = paste(
+    "Table A10. Metadata issues of document links and the publishers behind them. Unit: document link in a kept",
+    "activity. Share of all links: denominator all links in kept activities. Publishers: number of publishers with",
+    "at least one link with the issue. Main publishers: the three publishers with the most links with the issue,",
+    "and their share of those links. No category codes were invalid and almost no dates were implausible, so",
+    "these are not shown."))
+```
+
+```{r a-pub-notes, eval = has_a, results = "asis"}
+# Short notes on the publishers that stand out. The numbers are computed; the descriptions of what the
+# URLs are were checked by hand for the copy of 30 October 2026.
+pq <- function(f) filter(pubq, publisher_folder == f)
+top_url <- function(f) steps |> filter(publisher_folder == f) |> count(url, sort = TRUE) |> slice_head(n = 1)
+no_date <- pubq |> filter(links >= 10000, date < 0.01)
+g <- pq("bmgf"); u <- pq("unicef"); o <- pq("unocha-cbpf"); e <- pq("ec-echo"); i <- pq("ifad")
+notes <- c(
+  if (nrow(g)) sprintf(paste(
+    "- **%s** publishes %s links (%s of all) for %s activities, but they point to only %s URLs: general pages",
+    "of its website such as its evaluation policy, financials and an overview of its work. Every activity carries",
+    "the same set of links. None has a document date, and %s carry an organization category (B codes) rather",
+    "than an activity category. The links describe the foundation, not the grant."),
+    g$name, fmt(g$links), pct(g$links / nrow(steps)), fmt(g$activities), fmt(g$urls), pct(g$wrong_level, 0)),
+  if (nrow(u)) {
+    # URLs that UNICEF attaches to at least 90% of its activities with a link
+    uni <- steps |> filter(publisher_folder == "unicef")
+    every <- uni |> distinct(url, iati_identifier) |> count(url) |> filter(n >= 0.9 * u$activities)
+    sprintf(paste(
+      "- **%s** publishes the most links (%s, %s of all). Its metadata are complete and valid, but %s of its",
+      "links point to URLs used by more than 10 activities. %s general pages and documents, on partnerships,",
+      "supply, procurement notices and policy, are attached to almost every activity and make up %s of its links."),
+      u$name, fmt(u$links), pct(u$links / nrow(steps)), pct(u$reused, 0), nrow(every),
+      pct(mean(uni$url %in% every$url), 0))
+  },
+  if (nrow(o)) sprintf(paste(
+    "- **%s** gives every one of its %s activities a single link to the same address (%s), the home page of",
+    "its data portal, with an organization category."),
+    o$name, fmt(o$activities), top_url("unocha-cbpf")$url),
+  if (nrow(e)) sprintf(paste(
+    "- **%s** links each of its %s activities to the same general conditions document (%s links).",
+    "Its other links are humanitarian implementation plans and funding decisions, each shared by many activities."),
+    e$name, fmt(e$activities), fmt(top_url("ec-echo")$n)),
+  if (nrow(no_date)) sprintf(paste(
+    "- **No document dates.** %s of the publishers with more than 10,000 links give no date on any link: %s.",
+    "This is the main reason why half of all links fall short of complete metadata at Level 3 (Figure A2)."),
+    nrow(no_date), paste(no_date$name, collapse = "; ")),
+  if (nrow(i)) sprintf(paste(
+    "- **%s** gives %s of its links as paths without a website address (for example `/w/projects/1637`), which",
+    "a program cannot open. Almost all links that are not web addresses come from this publisher."),
+    i$name, pct(1 - i$web, 0)))
+cat("**Notes on specific publishers.**\n\n", paste(notes, collapse = "\n"), "\n", sep = "")
+```
+
+## Annex: results by publisher
+
+```{r a-annex, eval = has_a}
+pub_acts <- acts |> group_by(publisher_folder) |>
+  summarise(group = first(publisher_group), activities = n(), with_link = mean(has_link))
+pub_links <- steps |> group_by(publisher_folder) |>
+  summarise(links = n(), all_four = mean(has_all_four), metadata_ok = mean(s3),
+            reused = mean(widely_reused))
+pub_license <- links |> count(publisher_folder, licence_id) |>
+  slice_max(n, n = 1, by = publisher_folder, with_ties = FALSE) |> select(publisher_folder, license = licence_id)
+pub_acts |>
+  inner_join(pub_links, by = "publisher_folder") |>
+  left_join(pub_license, by = "publisher_folder") |>
+  arrange(desc(links)) |>
+  mutate(across(c(with_link, all_four, metadata_ok, reused), ~ round(100 * .x, 1))) |>
+  select(Publisher = publisher_folder, `Publisher group` = group, Activities = activities,
+         `% with a link` = with_link, Links = links, `% four items` = all_four,
+         `% metadata complete and valid` = metadata_ok, `% to URLs used by >10 activities` = reused,
+         License = license) |>
+  DT::datatable(rownames = FALSE, filter = "top", options = list(pageLength = 15, scrollX = TRUE),
+    caption = paste("Table A11. Part A measures by publisher (registry folder), publishers with at least one",
+                    "document link. Units and denominators: activities with a link, of the publisher's kept",
+                    "activities; the other shares are of the publisher's links. License: the dataset license of most of the publisher's links."))
+```
+
+# Part B: document retrieval and AI-assisted review
+
+```{r b-missing, eval = !has_b, results = "asis"}
+cat("*Part B has not been run yet.* Part B is also a test of responsible AI-assisted retrieval:",
+    "the practices followed and what happens during the crawl are part of its findings",
+    "(see `part_b_document_review/RESPONSIBLE_RETRIEVAL.md` and `retrieval_journal.md`).\n")
+```

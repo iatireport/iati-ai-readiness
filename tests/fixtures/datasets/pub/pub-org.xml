@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<iati-organisations version="2.03">
+  <iati-organisation>
+    <organisation-identifier>XM-TEST</organisation-identifier>
+    <reporting-org ref="XM-TEST" type="10"/>
+    <document-link url="https://example.org/strategy.pdf" format="application/pdf">
+      <title><narrative>Strategy</narrative></title>
+      <category code="A01"/>
+    </document-link>
+  </iati-organisation>
+</iati-organisations>

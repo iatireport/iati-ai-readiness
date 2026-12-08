@@ -1,0 +1,119 @@
+"""Paths and settings for the AI-readiness pipeline. Every script imports this file.
+
+Local settings are read from environment variables. They can be written in a file
+named .env in the project folder, one KEY=value per line (like .Renviron in R).
+The .env file is never committed (see .gitignore).
+
+    AIRWP_BULK_DIR    folder of the Bulk Data Service copy (holds datasets-minimal.json)
+    AIRWP_TRACE_DIR   output folder of the traceability pipeline for the same copy
+    AIRWP_OUTPUT_DIR  folder where the outputs of this run are written
+"""
+
+import json
+import os
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def read_env_file(path: Path) -> None:
+    """Load KEY=value lines from a local .env file. Variables already set are kept."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"'))
+
+
+read_env_file(HERE / ".env")
+
+# =============================================================================
+# Paths (defaults: the bulk copy inside the project folder, the traceability
+# pipeline in a folder next to it)
+# =============================================================================
+BULK_DIR = Path(os.environ.get("AIRWP_BULK_DIR", HERE / "iati-data"))
+TRACE_DIR = Path(
+    os.environ.get(
+        "AIRWP_TRACE_DIR", HERE.parent / "iati-network-traceability" / "outputs" / "bulk_2026-10-30"
+    )
+)
+REFERENCE_DIR = HERE / "reference"
+
+
+def index_date(bulk_dir: Path = BULK_DIR) -> str:
+    """Date (YYYY-MM-DD) on which the bulk copy's index was created."""
+    with open(bulk_dir / "datasets-minimal.json") as fh:
+        return json.load(fh)["index_created"][:10]
+
+
+def output_dir(part: str) -> Path:
+    """outputs/bulk_<index date>/<part>/, for part "part_a" or "part_b"."""
+    base = os.environ.get("AIRWP_OUTPUT_DIR") or HERE / "outputs" / f"bulk_{index_date()}"
+    return Path(base) / part
+
+
+# =============================================================================
+# Part A settings (decisions in METHODS.md)
+# =============================================================================
+SPENDING_YEAR = 2025
+SPENDING_TYPES = {"3", "4"}  # disbursement, expenditure
+# Activities left out of the 2025 spending measure because their values are clearly
+# wrong. MZ-MOJ-100717344-PAJMoz (imdmozambique, a national NGO) reports single
+# expenditures of up to EUR 9.3 billion, EUR 74.7 billion in 2025, 22% of all 2025
+# spending. Its links stay in every other measure. Decided 7 December 2026.
+SPENDING_EXCLUDE = {"MZ-MOJ-100717344-PAJMoz"}
+EARLIEST_PLAUSIBLE_DATE = "1990-01-01"  # latest plausible date = index date
+RECENT_MONTHS = 24  # "recent" = dated within this many months before the index date
+ACTIVE_STATUS = {"2"}  # IATI ActivityStatus: implementation
+REUSE_THRESHOLD = 10  # a URL used by more than this many activities is "widely reused"
+SMALL_BASE = 30  # shares with a smaller denominator are flagged small_base
+
+# Dataset licence_id values that state no license.
+NO_LICENSE = {"", "notspecified"}
+
+# IATI organization types (OrganisationType codelist), as in the traceability pipeline.
+ORG_TYPE = {
+    "10": "Government",
+    "11": "Local government",
+    "15": "Other public sector",
+    "21": "International NGO",
+    "22": "National NGO",
+    "23": "Regional NGO",
+    "24": "Partner country based NGO",
+    "30": "Public private partnership",
+    "40": "Multilateral",
+    "60": "Foundation",
+    "70": "Private sector",
+    "71": "Private sector (provider country)",
+    "72": "Private sector (recipient country)",
+    "73": "Private sector (third country)",
+    "80": "Academic, training and research",
+    "90": "Other",
+}
+
+
+# =============================================================================
+# Part B settings: retrieval (decisions in METHODS.md and
+# part_b_document_review/RESPONSIBLE_RETRIEVAL.md)
+# =============================================================================
+# The contact address sent with every request. It is read from the environment
+# (or the local .env file), so that anyone who reuses this code sends their own
+# address, never this project's by mistake. The crawler stops if it is not set.
+CONTACT_EMAIL = os.environ.get("AIRWP_CONTACT_EMAIL", "")
+CRAWLER_NAME = "iati-ai-readiness"  # the name to use in robots.txt rules
+CRAWLER_VERSION = "0.1"  # 0.x for tests and the pilot, 1.0 for the full run
+INFO_PAGE = "https://github.com/iatireport/iati-ai-readiness/blob/master/CRAWLER.md"
+
+
+def user_agent(contact: str = CONTACT_EMAIL) -> str:
+    """The user agent sent with every request. Written to outputs with contact="<contact>"."""
+    return f"{CRAWLER_NAME}/{CRAWLER_VERSION} (+{INFO_PAGE}; {contact})"
+
+
+MIN_SECONDS_PER_HOST = 2  # at least this long between two requests to the same host
+TIMEOUT_SECONDS = 30
+MAX_BYTES = 50 * 1024 * 1024  # downloads stop above 50 MB
+# Hosts that asked to be left out: never requested. Each one is dated in METHODS.md.
+EXCLUDED_HOSTS: set[str] = set()
