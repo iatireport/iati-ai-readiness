@@ -25,10 +25,11 @@ def made_up_urls() -> pd.DataFrame:
 
 def test_sample_rules():
     s = b1.draw_sample(made_up_urls())
-    assert s["main_publisher"].value_counts().max() <= config.MAX_PER_PUBLISHER  # the cap
-    assert s["stratum"].value_counts().to_dict() == {"Government": config.SAMPLE_PER_STRATUM, "Other": 5}
+    assert s["main_publisher"].value_counts().max() <= config.MAX_PER_PUBLISHER  # the publisher cap
+    assert s["host"].value_counts().max() <= config.MAX_PER_HOST  # the host cap
+    # Government: the big publisher's single host gives 10, each of the 30 small publishers 10 (its host cap)
+    assert s["stratum"].value_counts().to_dict() == {"Government": 10 + 30 * config.MAX_PER_HOST, "Other": 5}
     assert s["url"].str.startswith("https").all()  # only web addresses
-    assert s["pilot"].sum() == min(config.PILOT_SIZE, len(s))
     assert s.equals(b1.draw_sample(made_up_urls().sample(frac=1, random_state=1)))  # same draw in any order
 
 
@@ -59,10 +60,17 @@ class FakeSite(http.server.BaseHTTPRequestHandler):
             "/missing": (404, "text/html", b"<html>not here</html>"),
             "/secret": (403, "text/html", b"<html>Forbidden</html>"),
             "/login-page": (200, "text/html", b'<html><form><input type="password"></form></html>'),
+            "/account/login": (200, "text/html", b"<html>Please sign in</html>"),
+            "/normal-page": (200, "text/html", b'<html><script src="/cdn-cgi/challenge-platform/x.js"></script>Report</html>'),
             "/challenge": (503, "text/html", b"<html><title>Just a moment...</title></html>"),
             "/big": (200, "application/pdf", b"%PDF" + b"x" * 5000),
             "/private/doc.pdf": (200, "application/pdf", PDF),
         }
+        path = self.path.split("?")[0]
+        if path == "/to-login":
+            return self.reply(302, "text/html", b"", location="/account/login")
+        if path == "/signed":
+            return self.reply(302, "text/html", b"", location="/doc.pdf?X-Amz-Signature=abc123&Expires=1")
         if self.path == "/redirect":
             return self.reply(302, "text/html", b"", location="/doc.pdf")
         if self.path == "/loop":
@@ -74,7 +82,7 @@ class FakeSite(http.server.BaseHTTPRequestHandler):
             return self.reply(200, "application/pdf", PDF)
         if self.path == "/slow":
             time.sleep(2)
-        self.reply(*routes.get(self.path, (404, "text/html", b"")))
+        self.reply(*routes.get(path, (404, "text/html", b"")))
 
     def reply(self, status, ctype, body, location=None, retry_after=None):
         self.send_response(status)
@@ -110,8 +118,8 @@ def test_outcomes(site):
     base, crawler = site
     expected = {
         "/doc.pdf": "retrieved", "/my report.pdf": "retrieved", "/redirect": "retrieved",
-        "/missing": "not_found", "/secret": "forbidden", "/login-page": "login_required",
-        "/challenge": "bot_challenge", "/big": "too_large", "/private/doc.pdf": "blocked_by_robots",
+        "/missing": "not_found", "/secret": "forbidden", "/login-page": "retrieved", "/to-login": "login_required",
+        "/normal-page": "retrieved", "/signed": "retrieved", "/challenge": "bot_challenge", "/big": "too_large", "/private/doc.pdf": "blocked_by_robots",
         "/loop": "too_many_redirects", "/slow": "timeout", "/busy": "retrieved",
     }
     got = {path: crawler.fetch(base + path) for path in expected}
@@ -119,6 +127,9 @@ def test_outcomes(site):
     assert got["/my report.pdf"]["url_encoded"] and got["/my report.pdf"]["request_url"].endswith("my%20report.pdf")
     assert got["/redirect"]["n_redirects"] == 1 and got["/doc.pdf"]["sniffed_type"] == "pdf"
     assert (crawler.cache / got["/doc.pdf"]["file"]).read_bytes() == PDF
+    assert got["/missing"]["file"] and got["/challenge"]["file"]  # pages that are not documents are kept too
+    assert got["/login-page"]["login_form"] and not got["/doc.pdf"]["login_form"]  # flagged, not an outcome
+    assert got["/signed"]["final_url"].endswith("?[signed query removed]")
     assert not any(path.startswith("/private/") for _, path, _, _ in SEEN)  # robots.txt was obeyed
 
 

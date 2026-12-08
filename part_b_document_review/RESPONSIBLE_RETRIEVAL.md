@@ -27,12 +27,12 @@ Each practice says what is done, why, what is recorded as evidence, and whether 
 | 4 | Tell IATI first | The IATI Secretariat was informed before the crawl | Publishers may contact IATI; the IATI Terms of Service ask users not to place an unreasonable load on services | Date in the journal | Yes |
 | 5 | Obey `robots.txt` | Rules for the crawler's name and for all crawlers (`*`) are followed. A URL disallowed by `robots.txt` is not requested | It is the site's stated wish about automated access | Outcome "blocked by robots.txt" per URL | Yes |
 | 6 | Limit the load | One request at a time; at least 2 seconds between requests to the same host, or the site's `Crawl-delay` if longer; when a site answers "too many requests" (HTTP 429) or "unavailable" (503), wait as asked and try only once more | Not to place an unreasonable load on publisher servers | Time of each request; 429 and 503 counts | Yes |
-| 7 | Limit what is taken | Give up after 30 seconds without an answer, and after 5 minutes for any download; downloads stop above 50 MB; each sampled URL requested once; no links followed beyond redirects | Take only what the analysis needs | Size, time and redirects per URL | Yes |
+| 7 | Limit what is taken | At most 10 sampled URLs on any one host; give up after 30 seconds without an answer, and after 5 minutes for any download; downloads stop above 50 MB; each sampled URL requested once; no links followed beyond redirects | Take only what the analysis needs | Size, time and redirects per URL | Yes |
 | 8 | No circumvention | No log-in, no solving of CAPTCHAs or bot challenges, no imitation of a web browser, no paywalls, no retry from other addresses. A blocked URL is recorded as blocked | Access controls express the publisher's choice. An AI tool that bypasses them is not responsible use. A block is itself a finding at Level 1 | Outcome per URL: forbidden (403), login required, bot challenge, and so on | Yes |
 | 9 | Honor opt-outs | A host that asks to be left out is added to `EXCLUDED_HOSTS` in `config.py`, never requested again, and its stored files are deleted on request | Respect for the publisher's wish | Count of excluded hosts and URLs in the results; date in the journal; host names only | Yes |
 | 10 | Keep files private and temporary | Files are stored only on the author's computer (`cache/`, never committed), not redistributed, and deleted after the working paper is final | Documents keep their own terms; publishing them is not ours to do | Retention date in `CRAWLER.md` | Yes |
-| 11 | Protect personal data | Only counts of possible personal data (email addresses, telephone numbers) are recorded, never the data. The contact address never appears in outputs, logs or the results page | Documents may hold personal data that was not meant for reuse | Counts per document; a check that stops a run if the contact address is in any output | Yes |
-| 12 | A human approves each step | No request to a publisher site and no paid AI call without the author's explicit approval; a pilot of 50 URLs before the full sample | An AI assistant can act fast and at scale. Approval gates keep a person accountable | Approvals in the journal | Yes |
+| 11 | Protect personal data | Only counts of possible personal data (email addresses, telephone numbers) are recorded, never the data. The contact address never appears in outputs, logs or the results page. Temporary signed download links are shortened before they are written to the outputs | Documents may hold personal data that was not meant for reuse | Counts per document; a check that stops a run if the contact address is in any output | Yes |
+| 12 | A human approves and watches each step | No request to a publisher site and no paid AI call without the author's explicit approval; a pilot of 50 URLs before the full sample; retrieval only in sessions of at most 30 minutes, each started and watched by the author, never left running unattended | An AI assistant can act fast and at scale. Approval gates keep a person accountable | Approvals in the journal | Yes |
 | 13 | Limited, recorded AI review | Only a subsample (about 400 documents, truncated text) is sent to the AI model; the prompt, model version and raw responses are saved; 10% are checked by hand. The provider's terms on use of the data sent are checked before any call | So the review can be checked and repeated, and documents are not used for more than the review | Prompt file, model version, responses, manual check | Yes |
 | 14 | Be open about the method | Code, method decisions, this file and the journal are public | Others can check, repeat or object | The repository | Yes |
 
@@ -50,6 +50,24 @@ The crawler records one outcome per URL. These outcomes are results in their own
 
 These are summarized by publisher group in the Part B section of the results page, next to the notes in the journal.
 
+## Lessons learned so far
+
+What this exercise has shown about using AI tools to retrieve IATI documents responsibly. Each lesson points to a dated entry in [`retrieval_journal.md`](retrieval_journal.md) (8 December 2026 unless stated).
+
+1. **Settle identification before the first request.** The contact address, information page and notice to IATI had to exist before any request, and the information page had to be public, because every request links to it.
+2. **An AI assistant has its own web identity.** Its built-in web tools identify themselves under the AI provider's name, not the project's. Publisher sites are reached only through the identified crawler.
+3. **Stated practices slip by habit.** The assistant checked two GitHub links with a user agent that imitates a browser, against practice 8, and noticed only afterwards. Practices must apply to every request, and be checked.
+4. **Polite rules can conflict.** "Wait and retry when a site is busy" first overrode "do not press a site that refuses automated access". Only local testing showed it.
+5. **Test locally before any real request.** Tests on a server on the same computer found two flaws in the assistant's own rules (one before the pilot, one after), without touching any website. The pilot found two more.
+6. **"Retrieved" is not "usable".** In the pilot, 18 of 37 retrieved URLs were web pages, half of them empty shells of web applications that need JavaScript, plus videos, folders and viewers.
+7. **Social media and file-sharing links are not documents.** Links to Facebook, YouTube, LinkedIn or Flickr, and to Google Drive, SharePoint, Dropbox or Issuu, are published as documents. Social media platforms close themselves to crawlers, and file-sharing links depend on settings that can change. File-sharing links are common: about 3,000 unique URLs in the bulk copy.
+8. **Automated labels need a person.** Two of the assistant's rules labelled pages as log-ins or bot checks that probably were not. Every page received is now kept so that labels can be checked before they are reported.
+9. **One site's settings can set the pace.** One platform's crawl delay would have made the crawl last about 8 hours. A cap of 10 URLs per host keeps the load on every site small and the sessions short.
+10. **The load falls on shared platforms.** Many small publishers' documents sit on a few platforms (AidStream, Akvo RSR, IATI Publisher, Google Drive). Their settings for automated access matter for many publishers at once, and IATI's own publishing tool is one of them.
+11. **Some publishers close their document hosts.** One government publisher's document server asks all crawlers to stay out. Whether this is intended for documents linked from open IATI data is a question for the publisher.
+12. **Supervision means watching, not only approving.** The pilot was approved but run in the background. Retrieval now runs only in short sessions that the author starts, watches and ends.
+13. **Outputs can carry things that look like credentials.** Temporary signed download links ended up in the outputs and are now shortened.
+
 ## Points for an IATI policy on AI and automated access
 
 This list grows as the work goes on. Each point comes from a practice above or from something that happened during the crawl (journal entry in brackets).
@@ -62,3 +80,7 @@ This list grows as the work goes on. Each point comes from a practice above or f
 6. **Personal data.** Guidance on personal data in documents published through IATI links, and on how AI tools should handle it (practice 11).
 7. **Human oversight.** AI-assisted use of IATI documents should keep a named person accountable, with approval before actions that affect other organizations' systems (practice 12).
 8. **Transparency of AI review.** When an AI model interprets IATI documents, the model, instructions and checks should be recorded so the results can be verified (practice 13).
+9. **What a document link should point to.** Guidance could say that a `document-link` should point to the document itself, in an open format, not to a social media post, a video, a shared folder, a viewer or a web application page, and that file-sharing links should be public and stable (lessons 6 and 7).
+10. **Shared platforms.** Platforms that host documents for many publishers, including IATI's own publishing tool, could publish their terms for automated access, so that responsible tools can follow them (lesson 10).
+11. **Stated intent on automated access.** Publishers that close their document hosts to crawlers could say whether this applies to documents linked from their IATI data, which are published as open data (lesson 11).
+12. **Supervision of AI-run processes.** Automated retrieval run by or with an AI assistant should be limited in time and load, and started and ended by an accountable person (lessons 9 and 12).

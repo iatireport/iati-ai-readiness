@@ -119,7 +119,7 @@ ORG_TYPE = {
 # address, never this project's by mistake. The crawler stops if it is not set.
 CONTACT_EMAIL = os.environ.get("AIRWP_CONTACT_EMAIL", "")
 CRAWLER_NAME = "iati-ai-readiness"  # the name to use in robots.txt rules
-CRAWLER_VERSION = "0.1"  # 0.x for tests and the pilot, 1.0 for the full run
+CRAWLER_VERSION = "0.2"  # 0.1 for the pilot; 0.2 after the pilot fixes
 INFO_PAGE = "https://github.com/iatireport/iati-ai-readiness/blob/master/CRAWLER.md"
 
 
@@ -149,9 +149,10 @@ STRATA = {
 }
 SAMPLE_PER_STRATUM = 400  # unique URLs per stratum (all of them if fewer)
 MAX_PER_PUBLISHER = 40  # at most this many URLs of one publisher in the sample
-PILOT_SIZE = 50  # the pilot takes sampled URLs in turn from each stratum until it has this many
+MAX_PER_HOST = 10  # at most this many URLs on one host (web server) in the sample, to limit the load on any one site
 SAMPLE_SEED = 20261030  # fixed, so the same sample is drawn every time
 
+SESSION_MINUTES = 30  # a retrieval session starts no new request after this time; the next session is started by hand
 MIN_SECONDS_PER_HOST = 2  # at least this long between two requests to the same host
 TIMEOUT_SECONDS = 30  # give up if a site does not answer within this time
 DOWNLOAD_SECONDS = 300  # stop any single download after this time

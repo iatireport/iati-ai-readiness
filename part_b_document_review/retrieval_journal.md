@@ -49,3 +49,42 @@ The first test run took over a minute and showed a flaw: a bot check sent with s
 
 *For the findings:* polite rules can conflict. "Wait and retry when a site is busy" and "do not press a site that refuses automated access" need a clear order, and only testing showed it. Testing a crawler locally, before any real request, is part of responsible retrieval.
 
+
+### 8 December 2026, Author: pilot approved
+
+The author approved the pilot: the 50 pilot URLs (33 publishers, 25 hosts, all nine strata), with crawler version 0.1 and the rules in `CRAWLER.md`, after the current `CRAWLER.md` was published on GitHub. Approval given in the working session, before any request to a publisher website.
+
+*For the findings:* practice 12.
+
+### 8 December 2026, Assistant: pilot run (50 URLs, 25 hosts)
+
+Ran the pilot from 18:41 to 18:52 UTC with crawler version 0.1. Every request carried the project's user agent and contact address; no site answered "too many requests", and there were no timeouts, connection or certificate errors. The contact address check found no address in the outputs. Outcomes: 37 retrieved, 4 blocked by `robots.txt`, 3 forbidden, 3 recorded as log-in pages, 2 recorded as bot checks, 1 not found.
+
+What the outcomes hide, found by looking at each one:
+
+- **"Retrieved" is not the same as "a document".** Of the 37, 19 are files (16 PDF, 2 Office files, 1 image) and 18 are web pages. Nine of the pages are almost empty shells of web applications that only show content after running JavaScript (4 Akvo RSR project updates of 775 bytes each, 5 Global Fund grant pages of 2,264 bytes each). Others are a YouTube video page, a Google Drive folder, a document viewer (Issuu) and project or register pages.
+- **A whole document host closed to crawlers.** All three Sida URLs in the pilot are on a document server whose `robots.txt` asks all crawlers to stay out, so they were not requested. One Facebook URL was blocked the same way.
+- **One site's crawl delay dominates the time.** The four Akvo RSR URLs each took 90 to 150 seconds: each goes through three redirects, and the site appears to ask for a long pause between requests. The pilot took 10.5 minutes instead of the few minutes expected.
+- **Two of the assistant's own rules misfired, or may have.** The African Development Bank link points to a PDF viewer page; it was recorded as a bot check, probably because the page carries a script of a security service that the crawler takes as a sign of a bot check. The three Oxfam Novib Atlas links were recorded as log-in pages, probably because the application shell contains a log-in form; whether the project pages are in fact public could not be checked, because the crawler did not keep pages it did not count as retrieved.
+- **A 403 that means "missing".** One AidStream file returned 403 with the storage service's "access denied" message, which this service also gives for files that no longer exist.
+- **A signed link in the outputs.** Inter-American Development Bank documents redirect to temporary signed download links, which are written to `retrieval.csv` as the final address. They expire and are not published, but they look like credentials.
+
+*For the findings:* simple outcome counts overstate how much an AI tool could use: a page that loads is often not a document. Automated rules for "log-in" and "bot check" need checking by a person before they are reported. A single site's crawl delay, set for good reasons, can decide how long a responsible crawl takes. One government publisher's document host is closed to all crawlers by `robots.txt`.
+
+### 8 December 2026, Author and Assistant: changes after the pilot
+
+The author asked for an extremely conservative approach: a cap per host, no long-running crawl, and every session begun and ended under the author's supervision. Changes, with no web access:
+
+- **Host cap of 10.** The sample was redrawn with at most 10 URLs per host: 2,047 URLs on 616 hosts instead of 3,222 on 340. Several strata shrank, because their publishers' documents sit on a few shared platforms.
+- **Supervised sessions.** The crawler now runs only in sessions of at most 30 minutes, started by hand; it no longer has a "retrieve all" command. The pilot itself had been run in the background by the assistant, with the author's approval but without the author watching it; from now on sessions run where the author can see and stop them.
+- **Rules corrected.** Every page received is kept for checking by hand; a password field is recorded but no longer counts as a log-in; weak signs of a bot check count only on error pages; signed download links are shortened in the outputs; each host's crawl delay is recorded. Crawler version 0.2. The local tests found one more weakness in the assistant's rule: any address containing "login" was counted as a log-in page, even if the publisher linked to it directly. A log-in now requires HTTP 401 or a redirect to a log-in address.
+
+*For the findings:* a responsible crawl needed limits that only a pilot revealed: per-host caps, short supervised sessions, and outcome rules checked by a person. "Under supervision" also applies to how the AI assistant runs things: a run in the background is not supervised, even when approved.
+
+### 8 December 2026, Author and Assistant: social media and file-sharing links
+
+The author asked that the pilot's lessons on social media links be recorded. One pilot URL, published by BRAC University as a "results" document (category A08) with a declared format that is a web-certificate file type, is a Facebook Live video of a national dissemination event. Facebook's `robots.txt` asks crawlers it has not approved to stay out, so the crawler did not request it. Even if it had, a video page has no text an AI tool could read. Other pilot links were a YouTube video, a Google Drive folder and an Issuu document viewer.
+
+Counted across all unique web addresses of activity links in the copy of 30 October 2026 (no web access): Facebook 9 URLs (6 publishers), YouTube 91 (14), LinkedIn 7, Flickr 13, X/Twitter 2, Vimeo 1; Google Drive or Docs 1,691 (61 publishers), SharePoint or OneDrive 1,243 (28), Dropbox 47, Issuu 16. The sample of 2,047 URLs includes 115 of them.
+
+*For the findings:* a document link is sometimes a social media post, a video, a shared folder or a viewer, not a document. These links fail AI readiness for two reasons at once: the platforms close themselves to automated access, and what they hold is not text. File-sharing links (Drive, SharePoint, Dropbox) are far more common than social media and depend on sharing settings that can change. IATI guidance could say that a `document-link` should point to the document itself, in an open format, on a host that allows automated access.

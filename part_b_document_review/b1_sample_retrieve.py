@@ -3,24 +3,27 @@
 Run from the project folder:
 
     .venv/bin/python part_b_document_review/b1_sample_retrieve.py sample
-    .venv/bin/python part_b_document_review/b1_sample_retrieve.py retrieve pilot
-    .venv/bin/python part_b_document_review/b1_sample_retrieve.py retrieve all
+    .venv/bin/python part_b_document_review/b1_sample_retrieve.py retrieve
 
 "sample" makes no web requests. It reads Part A's table of unique URLs and writes
 to outputs/bulk_<index date>/part_b/:
 
-  sample.csv            one row per sampled URL, with its stratum and whether it is in the pilot
+  sample.csv            one row per sampled URL, with its stratum
   sample_manifest.json  the settings, the seed, the code version and the counts
 
-"retrieve" requests publisher websites. Run it only with the author's approval
-(RESPONSIBLE_RETRIEVAL.md, practice 12). It writes:
+"retrieve" requests publisher websites. Run it only with the author's approval and
+under the author's supervision (RESPONSIBLE_RETRIEVAL.md, practice 12). Each run is one
+session: it starts no new request after config.SESSION_MINUTES and says how many URLs
+are left; the next session is started by hand. It writes:
 
-  retrieval.csv            one row per requested URL: what happened (the outcome) and what came back
+  retrieval.csv            one row per requested URL: what happened (the outcome) and what came back.
+                           The 50 URLs of the pilot (8 December 2026, crawler 0.1) have pilot = True
   retrieval_manifest.json  the settings, the user agent (without the contact address) and counts
   b1.log                   the log
-  and the retrieved files to cache/bulk_<index date>/ (never committed or shared).
+  and every page or file received, including error and log-in pages, to
+  cache/bulk_<index date>/ (never committed or shared), so that outcomes can be checked by hand.
 
-Each URL is requested once. A run that stops can be started again: URLs already in
+Each URL is requested once. A session that stops can be started again: URLs already in
 retrieval.csv are skipped. The rules (robots.txt, waits, redirects, what counts as a
 login page or a bot challenge) are described above each function below.
 
@@ -28,13 +31,14 @@ How the sample is drawn (decisions in METHODS.md):
   1. Population: unique URLs of activity links that are web addresses (http or https).
   2. Each URL gets its stratum from the publisher group of its main publisher (config.STRATA).
   3. Each URL gets a random number from a fixed seed, so the sample is the same every time.
-  4. Within each publisher, keep the 40 URLs with the lowest numbers (the cap).
-  5. Within each stratum, keep the 400 URLs with the lowest numbers (all, if fewer).
-  6. The pilot takes sampled URLs in turn from each stratum, in the same order, until it has 50.
+  4. Within each publisher, keep the 40 URLs with the lowest numbers (the publisher cap).
+  5. Go through the URLs from the lowest number up, and take a URL if its stratum has fewer
+     than 400 and its host has fewer than 10 in the sample so far (the host cap).
 
-In R terms, steps 3 to 5 are:
-  urls |> mutate(key = runif(n())) |> slice_min(key, n = 40, by = main_publisher) |>
-          slice_min(key, n = 400, by = stratum)
+In R terms, steps 3 and 4 are:
+  urls |> mutate(key = runif(n())) |> slice_min(key, n = 40, by = main_publisher)
+and step 5 is a loop over the rows in order of key.
+(The pilot of 8 December 2026 was run on an earlier draw without the host cap.)
 """
 
 import csv
@@ -80,13 +84,18 @@ def draw_sample(urls: pd.DataFrame, seed: int = config.SAMPLE_SEED) -> pd.DataFr
     pop = pop.sort_values("key", ignore_index=True)
 
     capped = pop.groupby("main_publisher").head(config.MAX_PER_PUBLISHER)
-    s = capped.groupby("stratum").head(config.SAMPLE_PER_STRATUM).copy()
+    capped = capped.assign(host=capped["url"].map(host_of))
+
+    per_stratum, per_host, keep = {}, {}, []
+    for i, stratum, host in zip(capped.index, capped["stratum"], capped["host"].fillna("")):
+        if per_stratum.get(stratum, 0) < config.SAMPLE_PER_STRATUM and per_host.get(host, 0) < config.MAX_PER_HOST:
+            keep.append(i)
+            per_stratum[stratum] = per_stratum.get(stratum, 0) + 1
+            per_host[host] = per_host.get(host, 0) + 1
+    s = capped.loc[keep].copy()
 
     s["order_in_stratum"] = s.groupby("stratum").cumcount() + 1
-    turn = s.sort_values(["order_in_stratum", "stratum"]).index[: config.PILOT_SIZE]
-    s["pilot"] = s.index.isin(turn)
-    s["host"] = s["url"].map(host_of)
-    cols = ["stratum", "order_in_stratum", "pilot", "url", "host", "main_publisher", "publisher_group",
+    cols = ["stratum", "order_in_stratum", "url", "host", "main_publisher", "publisher_group",
             "n_activities", "n_publishers", "declared_format", "widely_reused"]
     return s.sort_values(["stratum", "order_in_stratum"])[cols].reset_index(drop=True)
 
@@ -107,7 +116,6 @@ def run_sample() -> None:
     sample = draw_sample(urls)
     counts = population_counts(urls)
     counts["sampled"] = sample.groupby("stratum").size()
-    counts["pilot"] = sample[sample["pilot"]].groupby("stratum").size()
 
     out = config.output_dir("part_b")
     out.mkdir(parents=True, exist_ok=True)
@@ -119,13 +127,13 @@ def run_sample() -> None:
             "seed": config.SAMPLE_SEED,
             "per_stratum": config.SAMPLE_PER_STRATUM,
             "max_per_publisher": config.MAX_PER_PUBLISHER,
-            "pilot_size": config.PILOT_SIZE,
+            "max_per_host": config.MAX_PER_HOST,
             "sampled_urls": len(sample),
             "sampled_hosts": int(sample["host"].nunique()),
             "by_stratum": counts.reset_index().to_dict("records"),
         }, fh, indent=1, default=int)
     print(counts.to_string())
-    print(f"\nSample: {len(sample):,} URLs on {sample['host'].nunique():,} hosts; pilot: {sample['pilot'].sum()}")
+    print(f"\nSample: {len(sample):,} URLs on {sample['host'].nunique():,} hosts")
     print(f"Wrote {out}")
 
 
@@ -135,7 +143,7 @@ def run_sample() -> None:
 # What can happen to a URL. Every requested URL gets exactly one of these outcomes.
 OUTCOMES = {
     "retrieved": "a file or page came back (HTTP 2xx) and was saved",
-    "login_required": "the site asks for a log-in (HTTP 401, a redirect to a log-in page, or a password field)",
+    "login_required": "the site asks for a log-in (HTTP 401, or a redirect to a log-in page)",
     "bot_challenge": "the site shows a bot check or CAPTCHA instead of the document",
     "forbidden": "the site refuses the request (HTTP 403)",
     "not_found": "the document is not there (HTTP 404 or 410)",
@@ -153,16 +161,22 @@ OUTCOMES = {
     "crawl_delay_too_long": "robots.txt asks for more than config.MAX_CRAWL_DELAY seconds between requests; not requested",
     "excluded_on_request": "the host asked to be left out (config.EXCLUDED_HOSTS); not requested",
 }
-FIELDS = ["url", "stratum", "pilot", "url_encoded", "request_url", "robots", "outcome", "http_status",
-          "final_url", "n_redirects", "redirects", "content_type", "sniffed_type", "bytes", "sha256", "file",
-          "started_utc", "seconds", "error"]
+FIELDS = ["url", "stratum", "pilot", "session", "url_encoded", "request_url", "robots", "crawl_delay", "outcome",
+          "http_status", "final_url", "n_redirects", "redirects", "content_type", "sniffed_type", "bytes", "sha256",
+          "file", "login_form", "started_utc", "seconds", "error"]
 REDIRECT_CODES = {301, 302, 303, 307, 308}
 
-# Signs of a bot check or CAPTCHA page. "captcha" alone is only counted on an error page, because
-# ordinary pages often carry a CAPTCHA on a contact form.
-CHALLENGE_SIGNS = ["just a moment...", "checking your browser", "challenge-platform", "cf-chl", "_incapsula_resource",
-                   "attention required! | cloudflare", "ddos protection by", "px-captcha", "please enable js and disable"]
+# Signs of a bot check or CAPTCHA page. Clear signs count on any page. Weaker signs count only on an
+# error page (403, 429 or 503), because ordinary pages also carry them: security services add their
+# scripts ("challenge-platform") to normal pages, and contact forms often have a CAPTCHA. (The pilot
+# counted a weak sign on a normal page as a bot check.)
+CHALLENGE_SIGNS = ["just a moment...", "checking your browser", "attention required! | cloudflare"]
+CHALLENGE_SIGNS_ON_ERROR = ["challenge-platform", "cf-chl", "_incapsula_resource", "ddos protection by", "px-captcha",
+                            "please enable js and disable", "captcha"]
 LOGIN_URL_SIGNS = ["login", "signin", "sign-in", "sign_in", "accounts.google.com", "/auth/", "logon"]
+# Query parameters of temporary signed download links (for example on cloud storage). They are removed
+# from the addresses written to the outputs, because they look like credentials.
+SIGNED_LINK_SIGNS = ["signature", "x-amz-", "awsaccesskeyid", "sig=", "token="]
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -204,6 +218,13 @@ def sniff(body: bytes) -> str:
 
 EXTENSION = {"pdf": ".pdf", "zip (docx, xlsx, odt or other)": ".zip", "ole (doc, xls or ppt)": ".ole",
              "jpeg": ".jpg", "png": ".png", "html": ".html", "xml": ".xml", "json": ".json"}
+
+
+def without_signature(url: str | None) -> str | None:
+    """The address without its query if it is a temporary signed link (see SIGNED_LINK_SIGNS)."""
+    if url and "?" in url and any(sign in url.split("?", 1)[1].lower() for sign in SIGNED_LINK_SIGNS):
+        return url.split("?", 1)[0] + "?[signed query removed]"
+    return url
 
 
 def retry_after_seconds(value: str | None) -> float:
@@ -287,6 +308,8 @@ class Crawler:
             if delay:
                 if float(delay) > config.MAX_CRAWL_DELAY:
                     return (state, "crawl_delay_too_long")
+                if host not in self.delay:
+                    log.info("%s asks for %s seconds between requests (Crawl-delay)", host, delay)
                 self.delay[host] = max(config.MIN_SECONDS_PER_HOST, float(delay))
         return (state, None)
 
@@ -303,6 +326,7 @@ class Crawler:
                 if urlsplit(current).scheme not in ("http", "https") or not urlsplit(current).hostname:
                     return self.done(rec, start, "invalid_url", chain=chain)
                 rec["robots"], refused = self.not_allowed(current)
+                rec["crawl_delay"] = self.delay.get(urlsplit(current).hostname or "")
                 if refused:
                     return self.done(rec, start, refused, chain=chain)
                 response = self.open(current)
@@ -316,8 +340,8 @@ class Crawler:
                     # Look at the page first: a bot check is recorded as such, with no wait and no second try.
                     page = response.read(200_000)
                     if self.is_challenge(response, page):
-                        rec.update(http_status=response.status, content_type=response.headers.get("Content-Type"),
-                                   bytes=len(page), sniffed_type=sniff(page))
+                        rec.update(http_status=response.status, content_type=response.headers.get("Content-Type"))
+                        self.keep(rec, page)
                         return self.done(rec, start, "bot_challenge", chain=chain, final=current)
                     # The site asks us to come back later: wait as asked (within limits), then try once more.
                     time.sleep(min(retry_after_seconds(response.headers.get("Retry-After")), config.MAX_WAIT_SECONDS))
@@ -352,17 +376,15 @@ class Crawler:
             if time.monotonic() > deadline:
                 return self.done(rec, start, "timeout", chain=chain, final=url)
         body = bytes(body)
-        rec.update(bytes=len(body), sniffed_type=sniff(body), sha256=hashlib.sha256(body).hexdigest())
+        self.keep(rec, body)
+        rec["login_form"] = self.has_password_field(body)
         if self.is_challenge(response, body):
             outcome = "bot_challenge"
-        elif status == 401 or (200 <= status < 300 and self.is_login(url, body)):
+        elif status == 401 or (200 <= status < 300 and chain and any(sign in url.lower() for sign in LOGIN_URL_SIGNS)):
+            # a log-in wall: HTTP 401, or a redirect that ends on a log-in address
             outcome = "login_required"
         elif 200 <= status < 300:
             outcome = "retrieved"
-            name = hashlib.sha256(rec["request_url"].encode()).hexdigest()[:20] + EXTENSION.get(rec["sniffed_type"], ".bin")
-            self.cache.mkdir(parents=True, exist_ok=True)
-            (self.cache / name).write_bytes(body)
-            rec["file"] = name
         elif status == 403:
             outcome = "forbidden"
         elif status in (404, 410):
@@ -375,6 +397,16 @@ class Crawler:
             outcome = "other_http_error"
         return self.done(rec, start, outcome, chain=chain, final=url)
 
+    def keep(self, rec: dict, body: bytes) -> None:
+        """Save what the site sent (a file, a page, an error or a log-in page) in the private cache, so that
+        the outcome can be checked by hand, and record its size, type and fingerprint (sha256)."""
+        rec.update(bytes=len(body), sniffed_type=sniff(body), sha256=hashlib.sha256(body).hexdigest())
+        if body:
+            name = hashlib.sha256(rec["request_url"].encode()).hexdigest()[:20] + EXTENSION.get(rec["sniffed_type"], ".bin")
+            self.cache.mkdir(parents=True, exist_ok=True)
+            (self.cache / name).write_bytes(body)
+            rec["file"] = name
+
     @staticmethod
     def is_challenge(response, body: bytes) -> bool:
         """A bot check or CAPTCHA page (see CHALLENGE_SIGNS)."""
@@ -383,13 +415,12 @@ class Crawler:
         text = body[:200_000].decode("utf-8", errors="replace").lower()
         if any(sign in text for sign in CHALLENGE_SIGNS):
             return True
-        return response.status in (403, 429, 503) and "captcha" in text
+        return response.status in (403, 429, 503) and any(sign in text for sign in CHALLENGE_SIGNS_ON_ERROR)
 
     @staticmethod
-    def is_login(url: str, body: bytes) -> bool:
-        """A log-in page: the final address looks like one, or an HTML page has a password field."""
-        if any(sign in url.lower() for sign in LOGIN_URL_SIGNS):
-            return True
+    def has_password_field(body: bytes) -> bool:
+        """An HTML page with a password field. Recorded for checking by hand, not as an outcome: web
+        applications often carry a log-in form next to public content (the pilot counted these as log-ins)."""
         text = body[:200_000].decode("utf-8", errors="replace").lower()
         return sniff(body) == "html" and any(p in text for p in ('type="password"', "type='password'", "type=password"))
 
@@ -397,7 +428,8 @@ class Crawler:
     def done(rec: dict, start: float, outcome: str, chain: list, final: str | None = None,
              error: Exception | None = None) -> dict:
         assert outcome in OUTCOMES
-        rec.update(outcome=outcome, final_url=final, n_redirects=len(chain), redirects=" > ".join(chain) or None,
+        rec.update(outcome=outcome, final_url=without_signature(final), n_redirects=len(chain),
+                   redirects=" > ".join(without_signature(u) for u in chain) or None,
                    seconds=round(time.monotonic() - start, 2))
         if error is not None:
             rec["error"] = f"{type(error).__name__}: {error}"[:300]
@@ -418,7 +450,10 @@ def crawl_order(todo: pd.DataFrame) -> pd.DataFrame:
     return todo.sort_values(["turn", "stratum", "order_in_stratum"]).drop(columns="turn")
 
 
-def run_retrieve(which: str) -> None:
+def run_retrieve() -> None:
+    """One supervised retrieval session: request the sampled URLs not yet in retrieval.csv, in turn by
+    host, and start no new request after config.SESSION_MINUTES. Ctrl-C stops it at once; every result
+    is already saved, so the next session carries on from there."""
     contact = config.CONTACT_EMAIL
     if "@" not in contact:
         raise SystemExit("Set AIRWP_CONTACT_EMAIL (in .env): the crawler does not run without a contact address.")
@@ -426,50 +461,63 @@ def run_retrieve(which: str) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(), logging.FileHandler(out / "b1.log", mode="a")])
     sample = pd.read_csv(out / "sample.csv", keep_default_na=False, na_values=[""])
-    todo = sample if which == "all" else sample[sample["pilot"]]
     results_file = out / "retrieval.csv"
     if results_file.exists():
-        todo = todo[~todo["url"].isin(pd.read_csv(results_file, usecols=["url"])["url"])]
-    todo = crawl_order(todo)
-    log.info("Retrieve %s: %s URLs to request on %s hosts", which, len(todo), todo["host"].nunique())
+        done = pd.read_csv(results_file)
+        if list(done.columns) != FIELDS:  # columns added since the pilot: rewrite the file with all of them
+            done.reindex(columns=FIELDS).to_csv(results_file, index=False)
+        sample = sample[~sample["url"].isin(done["url"])]
+    todo = crawl_order(sample)
+    session = pd.Timestamp.now("UTC").isoformat(timespec="seconds")
+    stop_at = time.monotonic() + 60 * config.SESSION_MINUTES
+    log.info("Session %s: %s URLs left on %s hosts; this session stops starting new requests after %s minutes",
+             session, len(todo), todo["host"].nunique(), config.SESSION_MINUTES)
 
     crawler = Crawler(contact, config.cache_dir())
-    started = pd.Timestamp.now("UTC").isoformat(timespec="seconds")
     new_file = not results_file.exists()
+    n = 0
     with open(results_file, "a", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=FIELDS)
         if new_file:
             writer.writeheader()
-        for i, row in enumerate(todo.itertuples(), start=1):
+        for n, row in enumerate(todo.itertuples(), start=1):
+            if time.monotonic() > stop_at:
+                n -= 1
+                break
             rec = crawler.fetch(row.url)
-            rec.update(url=row.url, stratum=row.stratum, pilot=row.pilot)
+            rec.update(url=row.url, stratum=row.stratum, pilot=False, session=session)
             writer.writerow(rec)
-            fh.flush()  # each result is saved at once, so a stopped run can be resumed
-            log.info("%s/%s %s %s", i, len(todo), rec["outcome"], row.url[:100])
+            fh.flush()  # each result is saved at once, so a stopped session can be resumed
+            log.info("%s/%s %s %s", n, len(todo), rec["outcome"], row.url[:100])
 
     results = pd.read_csv(results_file)
-    with open(out / "retrieval_manifest.json", "w") as fh:
+    manifest_file = out / "retrieval_manifest.json"
+    sessions = json.loads(manifest_file.read_text()).get("sessions", []) if manifest_file.exists() else []
+    sessions.append({"session": session, "finished_utc": pd.Timestamp.now("UTC").isoformat(timespec="seconds"),
+                     "code_version": config.code_version(), "crawler_version": config.CRAWLER_VERSION,
+                     "urls_requested": n, "crawl_delays": {h: d for h, d in crawler.delay.items()}})
+    with open(manifest_file, "w") as fh:
         json.dump({
-            "code_version": config.code_version(),
-            "run": which,
-            "started_utc": started,
-            "finished_utc": pd.Timestamp.now("UTC").isoformat(timespec="seconds"),
             "user_agent": config.user_agent("<contact>"),
-            "settings": {k: getattr(config, k) for k in ["MIN_SECONDS_PER_HOST", "TIMEOUT_SECONDS", "DOWNLOAD_SECONDS",
-                                                       "MAX_BYTES", "MAX_REDIRECTS", "MAX_WAIT_SECONDS", "MAX_CRAWL_DELAY"]},
+            "settings": {k: getattr(config, k) for k in [
+                "MAX_PER_HOST", "SESSION_MINUTES", "MIN_SECONDS_PER_HOST", "TIMEOUT_SECONDS", "DOWNLOAD_SECONDS",
+                "MAX_BYTES", "MAX_REDIRECTS", "MAX_WAIT_SECONDS", "MAX_CRAWL_DELAY"]},
             "excluded_hosts": sorted(config.EXCLUDED_HOSTS),
-            "outcomes_all_runs": results["outcome"].value_counts().to_dict(),
+            "sessions": sessions,
+            "outcomes_all_sessions": results["outcome"].value_counts().to_dict(),
             "outcome_meanings": OUTCOMES,
         }, fh, indent=1, default=int)
     check_no_contact(out, contact)
-    log.info("Done. Outcomes so far: %s", results["outcome"].value_counts().to_dict())
+    left = len(todo) - n
+    log.info("Session ended: %s URLs requested, %s left. Outcomes so far: %s", n, left,
+             results["outcome"].value_counts().to_dict())
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args == ["sample"]:
         run_sample()
-    elif len(args) == 2 and args[0] == "retrieve" and args[1] in ("pilot", "all"):
-        run_retrieve(args[1])
+    elif args == ["retrieve"]:
+        run_retrieve()
     else:
-        raise SystemExit("Usage: b1_sample_retrieve.py sample | retrieve pilot | retrieve all")
+        raise SystemExit("Usage: b1_sample_retrieve.py sample | retrieve")

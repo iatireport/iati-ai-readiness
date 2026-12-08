@@ -10,7 +10,7 @@ The crawler checks whether those linked documents can be retrieved and read by a
 
 ## What it does
 
-- Requests a sample of about 3,000 document addresses, drawn from all IATI publishers, **each once**. Most sites receive only a few requests. A few file-hosting platforms that many publishers use receive more (the largest, several hundred), still one at a time and at least 2 seconds apart.
+- Requests a sample of about 2,000 document addresses, drawn from all IATI publishers, **each once**, and **at most 10 addresses on any one site**, plus one request for its `robots.txt`.
 - Sends **one request at a time**, with at least **2 seconds** between requests to the same site, or longer if your `robots.txt` sets a `Crawl-delay`. If a site answers that it is busy, the crawler waits as asked and tries once more.
 - Follows **`robots.txt`**. To exclude this crawler only, add:
 
@@ -25,7 +25,7 @@ The crawler checks whether those linked documents can be retrieved and read by a
 
 ## When
 
-A test of 50 addresses, then the full sample, in December 2026 and January 2027. The full run takes one to two hours.
+A test of 50 addresses on 8 December 2026, then the sample in a few short sessions of at most 30 minutes each, in December 2026 and January 2027. Each session is started and watched by a person.
 
 ## What happens to the files
 

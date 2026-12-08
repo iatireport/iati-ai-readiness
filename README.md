@@ -84,8 +84,10 @@ AIRWP_TRACE_DIR=/path/to/iati-network-traceability/outputs/bulk_2026-10-30
 Retrieval requests publisher websites and is run only with the author's approval; see [`CRAWLER.md`](CRAWLER.md) and [`RESPONSIBLE_RETRIEVAL.md`](part_b_document_review/RESPONSIBLE_RETRIEVAL.md). It needs a contact address in `.env` (`AIRWP_CONTACT_EMAIL=...`):
 
 ```bash
-.venv/bin/python part_b_document_review/b1_sample_retrieve.py retrieve pilot
+.venv/bin/python part_b_document_review/b1_sample_retrieve.py retrieve
 ```
+
+Each run is one session of at most 30 minutes (`SESSION_MINUTES` in `config.py`); run it again to continue. Ctrl-C stops it at once without losing results.
 
 **Results page**, after Part A:
 
