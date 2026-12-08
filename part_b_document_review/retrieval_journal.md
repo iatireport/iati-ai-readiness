@@ -28,3 +28,15 @@ To check a description of the `document-link` element on the results page (which
 Chose a dedicated project address (given in `CRAWLER.md`) as the crawler's contact address, so that no personal address appears in website logs. Informed the IATI Secretariat of the planned crawl.
 
 *For the findings:* practices 2 and 4.
+
+### 8 December 2026, Assistant: a link check that presented itself as a web browser
+
+After the repository was published, the assistant checked that two GitHub links worked. The first check sent requests with a user agent that imitates a web browser (`Mozilla/5.0`). The requests went only to GitHub and to this project's own pages, not to any publisher site, but they broke practice 8 ("no imitation of a web browser"). Later checks used the tool's own label. The assistant noticed the slip itself after the check.
+
+*For the findings:* stated practices are easy to break by habit, even for small checks. An AI assistant tends to reach for whatever works. Practices have to apply to every request, not only to the crawler, and should be checked rather than assumed.
+
+### 8 December 2026, Assistant: sample drawn (no web access)
+
+Drew the sample of 3,222 URLs on 340 hosts from Part A's table of unique URLs, with a fixed seed (see `METHODS.md`). No web requests. A large part of the sample is hosted on shared platforms rather than on publishers' own websites: AidStream's file store (870 URLs), Akvo RSR (265), IATI Publisher's file store (87) and Google Drive (87). Five URLs are on IATI's own sites. 65 sampled URLs contain spaces, which are not valid in a web address.
+
+*For the findings:* the load of a crawl falls mostly on a few shared platforms, not spread across publishers. How these platforms respond to automated access matters for many small publishers at once. IATI's own services are among them.

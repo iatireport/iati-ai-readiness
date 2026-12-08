@@ -11,6 +11,7 @@ The .env file is never committed (see .gitignore).
 
 import json
 import os
+import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -46,6 +47,14 @@ def index_date(bulk_dir: Path = BULK_DIR) -> str:
     """Date (YYYY-MM-DD) on which the bulk copy's index was created."""
     with open(bulk_dir / "datasets-minimal.json") as fh:
         return json.load(fh)["index_created"][:10]
+
+
+def code_version() -> str:
+    """Git commit of the code that made a run, with "+edits" if tracked files were changed since."""
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=HERE, capture_output=True, text=True).stdout.strip()
+    commit = git("rev-parse", "--short", "HEAD") or "unknown"
+    return commit + ("+edits" if git("status", "--porcelain", "--untracked-files=no") else "")
 
 
 def output_dir(part: str) -> Path:
@@ -111,6 +120,30 @@ def user_agent(contact: str = CONTACT_EMAIL) -> str:
     """The user agent sent with every request. Written to outputs with contact="<contact>"."""
     return f"{CRAWLER_NAME}/{CRAWLER_VERSION} (+{INFO_PAGE}; {contact})"
 
+
+# Sample (decisions in METHODS.md). Strata merge the 15 publisher groups of Part A.
+STRATA = {
+    "Government": "Government",
+    "Local government": "Government",
+    "Multilateral": "Multilateral",
+    "International NGO": "International NGO",
+    "Other public sector": "Other public sector",
+    "National NGO": "Southern NGOs",
+    "Regional NGO": "Southern NGOs",
+    "Partner country based NGO": "Southern NGOs",
+    "Foundation": "Foundation",
+    "Academic, training and research": "Academic, training and research",
+    "Private sector": "Private sector",
+    "Private sector (provider country)": "Private sector",
+    "Private sector (recipient country)": "Private sector",
+    "Private sector (third country)": "Private sector",
+    "Public private partnership": "Private sector",
+    "Other": "Other",
+}
+SAMPLE_PER_STRATUM = 400  # unique URLs per stratum (all of them if fewer)
+MAX_PER_PUBLISHER = 40  # at most this many URLs of one publisher in the sample
+PILOT_SIZE = 50  # the pilot takes sampled URLs in turn from each stratum until it has this many
+SAMPLE_SEED = 20261030  # fixed, so the same sample is drawn every time
 
 MIN_SECONDS_PER_HOST = 2  # at least this long between two requests to the same host
 TIMEOUT_SECONDS = 30

@@ -16,7 +16,6 @@ Writes to outputs/bulk_<index date>/part_a/:
 
 import json
 import logging
-import subprocess
 import sys
 from multiprocessing import Pool
 from pathlib import Path
@@ -315,14 +314,6 @@ def licenses(bulk_dir: Path) -> pd.Series:
     return ds.set_index("short_name")["licence_id"].fillna("")
 
 
-def code_version() -> str:
-    """Git commit of the code that made this run, with "+edits" if tracked files were changed since."""
-    def git(*args: str) -> str:
-        return subprocess.run(["git", *args], cwd=config.HERE, capture_output=True, text=True).stdout.strip()
-    commit = git("rev-parse", "--short", "HEAD") or "unknown"
-    return commit + ("+edits" if git("status", "--porcelain", "--untracked-files=no") else "")
-
-
 def main() -> None:
     out = config.output_dir("part_a")
     out.mkdir(parents=True, exist_ok=True)
@@ -363,7 +354,7 @@ def main() -> None:
     with open(out / "run_manifest_a.json", "w") as fh:
         json.dump({
             "index_created": index_created,
-            "code_version": code_version(),
+            "code_version": config.code_version(),
             "traceability_outputs": str(config.TRACE_DIR),
             "run_finished": pd.Timestamp.now("UTC").isoformat(timespec="seconds"),
             "files_read": len(files),
