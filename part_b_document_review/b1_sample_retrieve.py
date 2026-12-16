@@ -155,6 +155,7 @@ def run_sample() -> None:
 # What can happen to a URL. Every requested URL gets exactly one of these outcomes.
 OUTCOMES = {
     "retrieved": "a file or page came back (HTTP 2xx) and was saved",
+    "empty_answer": "the site reported success (HTTP 2xx) but sent nothing",
     "login_required": "the site asks for a log-in (HTTP 401, or a redirect to a log-in page)",
     "bot_challenge": "the site shows a bot check or CAPTCHA instead of the document",
     "forbidden": "the site refuses the request (HTTP 403)",
@@ -172,6 +173,8 @@ OUTCOMES = {
     "robots_unavailable": "robots.txt could not be read because of a server error or no answer; not requested",
     "crawl_delay_too_long": "robots.txt asks for more than config.MAX_CRAWL_DELAY seconds between requests; not requested",
     "excluded_on_request": "the host asked to be left out (config.EXCLUDED_HOSTS); not requested",
+    "blocked_by_local_network": "a security filter on the network the crawler runs from blocked the site; not the site's answer",
+    "site_refused_twice": "the site had already refused config.MAX_REFUSALS other URLs; not requested",
     "interrupted": "the session was stopped with Ctrl-C after this URL was requested; not requested again",
 }
 FIELDS = ["url", "stratum", "pilot", "session", "url_encoded", "request_url", "robots", "crawl_delay", "outcome",
@@ -186,6 +189,8 @@ REDIRECT_CODES = {301, 302, 303, 307, 308}
 CHALLENGE_SIGNS = ["just a moment...", "checking your browser", "attention required! | cloudflare"]
 CHALLENGE_SIGNS_ON_ERROR = ["challenge-platform", "cf-chl", "_incapsula_resource", "ddos protection by", "px-captcha",
                             "please enable js and disable", "captcha"]
+# The page shown by the security filter of the network used for sessions 1 and 2, instead of the site's own.
+LOCAL_FILTER_SIGN = "this site is blocked because it is a known security threat"
 LOGIN_URL_SIGNS = ["login", "signin", "sign-in", "sign_in", "accounts.google.com", "/auth/", "logon"]
 # Query parameters of temporary signed download links (for example on cloud storage). They are removed
 # from the addresses written to the outputs, because they look like credentials.
@@ -265,6 +270,7 @@ class Crawler:
         self.delay: dict[str, float] = {}  # site -> seconds between requests (2, or a longer Crawl-delay)
         self.robots: dict[str, tuple[str, RobotFileParser | None]] = {}  # site -> ("found", rules) etc.
         self.robots_error: dict[str, str] = {}  # robots.txt address -> why it could not be read
+        self.refusals: dict[str, int] = {}  # site -> number of URLs it has refused, in all sessions
         self.sent: list[str] = []  # addresses requested so far for the current sampled URL
 
     def open(self, url: str):
@@ -324,6 +330,8 @@ class Crawler:
         site = site_of(url)
         if site in {h.removeprefix("www.") for h in config.EXCLUDED_HOSTS}:
             return ("not read", "excluded_on_request")
+        if self.refusals.get(site, 0) >= config.MAX_REFUSALS:
+            return ("not read", "site_refused_twice")
         state, rules = self.site_rules(url)
         if state == "unavailable":
             return (state, "robots_unavailable")
@@ -413,13 +421,15 @@ class Crawler:
         body = bytes(body)
         self.keep(rec, body)
         rec["login_form"] = self.has_password_field(body)
-        if self.is_challenge(response, body):
+        if status == 403 and LOCAL_FILTER_SIGN in body[:200_000].decode("utf-8", errors="replace").lower():
+            outcome = "blocked_by_local_network"
+        elif self.is_challenge(response, body):
             outcome = "bot_challenge"
         elif status == 401 or (200 <= status < 300 and chain and any(sign in url.lower() for sign in LOGIN_URL_SIGNS)):
             # a log-in wall: HTTP 401, or a redirect that ends on a log-in address
             outcome = "login_required"
         elif 200 <= status < 300:
-            outcome = "retrieved"
+            outcome = "retrieved" if body else "empty_answer"
         elif status == 403:
             outcome = "forbidden"
         elif status in (404, 410):
@@ -445,7 +455,10 @@ class Crawler:
     @staticmethod
     def is_challenge(response, body: bytes) -> bool:
         """A bot check or CAPTCHA page (see CHALLENGE_SIGNS)."""
+        # Two security services say so in a header; the second often sends an empty page with HTTP 202.
         if (response.headers.get("cf-mitigated") or "").lower() == "challenge":
+            return True
+        if (response.headers.get("x-amzn-waf-action") or "").lower() in ("challenge", "captcha"):
             return True
         text = body[:200_000].decode("utf-8", errors="replace").lower()
         if any(sign in text for sign in CHALLENGE_SIGNS):
@@ -493,6 +506,14 @@ def within_site_limit(todo: pd.DataFrame, done_urls: pd.Series) -> pd.DataFrame:
     return todo[already + place <= config.MAX_PER_HOST]
 
 
+def refusing_site(rec) -> str | None:
+    """The site that refused this URL (after any redirect), or None if it was not refused. The message a
+    file store sends for one file (an XML page, often meaning that the file is missing) does not count."""
+    if rec["outcome"] not in ("forbidden", "bot_challenge", "too_many_requests") or "xml" in str(rec["content_type"]):
+        return None
+    return site_of(str(rec["final_url"]))
+
+
 def run_retrieve() -> None:
     """One supervised retrieval session: request the sampled URLs not yet in retrieval.csv, in turn by
     host, and start no new request after config.SESSION_MINUTES. Ctrl-C stops it at once; every result
@@ -506,12 +527,14 @@ def run_retrieve() -> None:
                         handlers=[logging.StreamHandler(), logging.FileHandler(out / "b1.log", mode="a")])
     sample = pd.read_csv(out / "sample.csv", keep_default_na=False, na_values=[""])
     results_file = out / "retrieval.csv"
-    done_urls = pd.Series(dtype=str)
+    done_urls, refused = pd.Series(dtype=str), []
     if results_file.exists():
         done = pd.read_csv(results_file)
         if list(done.columns) != FIELDS:  # columns added since the pilot: rewrite the file with all of them
             done.reindex(columns=FIELDS).to_csv(results_file, index=False)
         done_urls = done["url"]
+        # The pilot's refusals are not counted: some of its labels were wrong (METHODS.md).
+        refused = [refusing_site(rec) for rec in done[~done["pilot"].astype(bool)].to_dict("records")]
         sample = sample[~sample["url"].isin(done_urls)]
     todo = within_site_limit(crawl_order(sample), done_urls)
     over_limit = len(sample) - len(todo)
@@ -523,8 +546,9 @@ def run_retrieve() -> None:
              session, len(todo), todo["url"].map(site_of).nunique(), config.SESSION_MINUTES)
 
     crawler = Crawler(contact, config.cache_dir())
+    crawler.refusals = pd.Series(refused, dtype=object).value_counts().to_dict()
     new_file = not results_file.exists()
-    n, stopped_by_hand = 0, False
+    n, skipped, stopped_by_hand = 0, 0, False
     with open(results_file, "a", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=FIELDS)
         if new_file:
@@ -538,6 +562,9 @@ def run_retrieve() -> None:
                 writer.writerow(rec)
                 fh.flush()  # each result is saved at once, so a stopped session can be resumed
                 n += 1
+                skipped += rec["outcome"] == "site_refused_twice"
+                if site := refusing_site(rec):
+                    crawler.refusals[site] = crawler.refusals.get(site, 0) + 1
                 log.info("%s/%s %s %s", n, len(todo), rec["outcome"], row.url[:100])
                 if rec["outcome"] == "interrupted":
                     raise KeyboardInterrupt
@@ -553,12 +580,13 @@ def run_retrieve() -> None:
     pilot = previous if previous.get("run") == "pilot" else previous.get("pilot")
     sessions.append({"session": session, "finished_utc": pd.Timestamp.now("UTC").isoformat(timespec="seconds"),
                      "code_version": config.code_version(), "crawler_version": config.CRAWLER_VERSION,
-                     "stopped_by_hand": stopped_by_hand, "urls_requested": n, "crawl_delays": {h: d for h, d in crawler.delay.items()}})
+                     "stopped_by_hand": stopped_by_hand, "urls_requested": n - skipped,
+                     "not_requested_site_refused_twice": skipped, "crawl_delays": {h: d for h, d in crawler.delay.items()}})
     with open(manifest_file, "w") as fh:
         json.dump({
             "user_agent": config.user_agent("<contact>"),
             "settings": {k: getattr(config, k) for k in [
-                "MAX_PER_HOST", "SESSION_MINUTES", "MIN_SECONDS_PER_HOST", "TIMEOUT_SECONDS", "DOWNLOAD_SECONDS",
+                "MAX_PER_HOST", "MAX_REFUSALS", "SESSION_MINUTES", "MIN_SECONDS_PER_HOST", "TIMEOUT_SECONDS", "DOWNLOAD_SECONDS",
                 "MAX_BYTES", "MAX_REDIRECTS", "MAX_WAIT_SECONDS", "MAX_CRAWL_DELAY"]},
             "excluded_hosts": sorted(config.EXCLUDED_HOSTS),
             "left_out_over_site_limit": over_limit,
@@ -569,7 +597,8 @@ def run_retrieve() -> None:
         }, fh, indent=1, default=int)
     check_no_contact(out, contact)
     left = len(todo) - n
-    log.info("Session ended: %s URLs requested, %s left. Outcomes so far: %s", n, left,
+    log.info("Session ended: %s URLs requested, %s not requested because their site had refused twice, %s left. "
+             "Outcomes so far: %s", n - skipped, skipped, left,
              results["outcome"].value_counts().to_dict())
 
 

@@ -135,3 +135,41 @@ The author approved two changes, made and tested on this computer only:
 - **The reason is kept when `robots.txt` cannot be read**, so that domains that no longer exist can be told apart from sites that do not answer. The 41 cases of session 1 stay without a reason, because they are not requested again.
 
 *For the findings:* keeping a promise about load means counting every request the project has made to a site, tests and pilots included.
+
+### 16 December 2026, Author: mailbox checked, session 2 approved
+
+The author checked the project mailbox after session 1: no opt-out requests. The author then approved retrieval session 2 (one session only), after crawler version 0.4 and the corrected `CRAWLER.md` were on GitHub and before any request.
+
+*For the findings:* practices 2 and 12.
+
+### 16 December 2026, Assistant: session 2 (290 URLs, 290 sites)
+
+The author ran the session in their own terminal from 17:42 to 18:12 UTC, with crawler version 0.4. It ended by itself at the 30-minute limit. Each site was asked for one URL; 143 of the 290 sites had not been contacted before. 1,374 URLs are left on 336 sites.
+
+Outcomes as recorded: 149 retrieved, 45 not found, 26 blocked by `robots.txt`, 25 bot checks, 23 `robots.txt` unavailable, 17 forbidden, 2 log-in required, and 1 each for crawl delay too long, too many requests and other HTTP error.
+
+What the saved pages show, checked afterwards with no web access:
+
+- **One refusal did not come from the website.** One "forbidden" page was sent by a security filter on the network the crawler runs from, which lists the site as a threat. It says nothing about the publisher. No other saved page carries this message. On secure (`https`) addresses such a filter could also appear as a connection or certificate error, which cannot be told apart from a fault of the site.
+- **Eight "retrieved" answers are empty.** Eight sites, all of the United Nations or humanitarian information services, answered HTTP 202 ("accepted") with no content. This is probably an automated check that only a web browser can pass, but the crawler did not keep the details that would show it. The number actually retrieved is therefore at most 141.
+- **Errors sent as successes.** One "PDF" is 19 characters of text saying that the file does not exist, one page is titled "Error 500", and the site that shows a gambling page (see session 1) showed it again.
+- **The reason for `robots.txt` failures is now known.** Of 23: 10 domain name not found, 5 failed secure connections (one expired certificate), 4 no answer in time, 2 server errors, 2 other connection failures.
+- **First "too many requests".** One European Commission site gave this answer. The crawler waited and tried once more, got the same answer, and stopped.
+- **A document link that needs a log-in on IATI's own tool.** One link points to an activity page in IATI Publisher, which sends visitors without an account to a log-in page.
+- **Sites that refused tend to refuse again.** 17 sites that had refused a URL in the pilot or session 1 were asked for a different one: 15 refused again. The other 2 had been a missing file and a wrong label in the pilot, not refusals. 110 of the URLs left are on sites that have refused at least once.
+
+The assistant also told the author before the session that sites not yet contacted would come first. That was wrong: each session starts again with one URL from every remaining site. It was corrected while the session was running. No limit was affected.
+
+*For the findings:* what a crawler records depends on where it runs, not only on the site. A success code does not show that anything was received.
+
+### 16 December 2026, Author and Assistant: changes after session 2, crawler 0.5
+
+The author approved three changes, made and tested on this computer only, and the correction of nine recorded outcomes (see `METHODS.md`):
+
+- **A block by the local network has its own outcome**, so that it is not counted against the publisher. The filter stays on, and all sessions use the same connection.
+- **Empty answers have their own outcome** and no longer count as retrieved. Bot checks announced only in a header are now recognized.
+- **A site that has refused two different URLs is left alone.** This applies to 16 sites and 40 of the URLs left.
+
+While preparing the last change, the assistant found that a refusal does not always come from the site that was published: one project address now leads to a company that sells domain names, and one shared address service leads to many publishers. Refusals are therefore counted for the site that gave them.
+
+*For the findings:* leaving closed sites alone costs some information, and the results have to say which URLs were not tested for that reason.

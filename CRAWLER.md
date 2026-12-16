@@ -19,7 +19,7 @@ The crawler checks whether those linked documents can be retrieved and read by a
   Disallow: /
   ```
 
-- Does not log in, solve CAPTCHAs, get around access controls or pretend to be a web browser. If a site refuses a request, that is recorded and the request is not repeated.
+- Does not log in, solve CAPTCHAs, get around access controls or pretend to be a web browser. If a site refuses a request, that is recorded and the request is not repeated. After a site has refused two different addresses, no more are requested from it.
 - Stops downloads above 50 MB, gives up if a site does not answer within 30 seconds, and stops any single download after 5 minutes.
 - Identifies itself in every request with the user agent `iati-ai-readiness/<version> (+https://github.com/iatireport/iati-ai-readiness/blob/master/CRAWLER.md; iatiresearch@gmail.com)` and the same address in the `From` header.
 

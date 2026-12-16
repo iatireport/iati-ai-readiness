@@ -68,10 +68,14 @@ class FakeSite(http.server.BaseHTTPRequestHandler):
             "/account/login": (200, "text/html", b"<html>Please sign in</html>"),
             "/normal-page": (200, "text/html", b'<html><script src="/cdn-cgi/challenge-platform/x.js"></script>Report</html>'),
             "/challenge": (503, "text/html", b"<html><title>Just a moment...</title></html>"),
+            "/empty": (202, "text/html", b""),
+            "/filter": (403, "text/html", b"<html>This site is blocked because it is a known security threat.</html>"),
             "/big": (200, "application/pdf", b"%PDF" + b"x" * 5000),
             "/private/doc.pdf": (200, "application/pdf", PDF),
         }
         path = self.path.split("?")[0]
+        if path == "/silent-check":  # a bot check announced only in a header, with an empty page
+            return self.reply(202, "text/html", b"", extra=("x-amzn-waf-action", "challenge"))
         if path == "/to-login":
             return self.reply(302, "text/html", b"", location="/account/login")
         if path == "/signed":
@@ -92,12 +96,14 @@ class FakeSite(http.server.BaseHTTPRequestHandler):
             time.sleep(2)
         self.reply(*routes.get(path, (404, "text/html", b"")))
 
-    def reply(self, status, ctype, body, location=None, retry_after=None):
+    def reply(self, status, ctype, body, location=None, retry_after=None, extra=None):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         if location:
             self.send_header("Location", location)
+        if extra:
+            self.send_header(*extra)
         if retry_after:
             self.send_header("Retry-After", retry_after)
         self.end_headers()
@@ -130,6 +136,7 @@ def test_outcomes(site):
         "/missing": "not_found", "/secret": "forbidden", "/login-page": "retrieved", "/to-login": "login_required",
         "/normal-page": "retrieved", "/signed": "retrieved", "/challenge": "bot_challenge", "/big": "too_large", "/private/doc.pdf": "blocked_by_robots",
         "/loop": "too_many_redirects", "/slow": "timeout", "/busy": "retrieved",
+        "/empty": "empty_answer", "/silent-check": "bot_challenge", "/filter": "blocked_by_local_network",
     }
     got = {path: crawler.fetch(base + path) for path in expected}
     assert {p: r["outcome"] for p, r in got.items()} == expected
@@ -227,3 +234,33 @@ def test_reason_is_kept_when_robots_txt_cannot_be_read(site):
     assert (rec["outcome"], rec["error"]) == ("robots_unavailable", "robots.txt: HTTP 500")
     rec = crawler.fetch("http://127.0.0.1:1/doc.pdf")  # nothing listens on port 1 of this computer
     assert rec["outcome"] == "robots_unavailable" and "refused" in rec["error"]
+
+
+def test_site_is_left_alone_after_two_refusals(site, tmp_path, monkeypatch):
+    base, _ = site
+    out = tmp_path / "part_b"
+    out.mkdir()
+    monkeypatch.setattr(config, "output_dir", lambda part: out)
+    monkeypatch.setattr(config, "cache_dir", lambda: tmp_path / "cache")
+    monkeypatch.setattr(config, "CONTACT_EMAIL", "test@example.org")
+
+    def session(*paths):
+        pd.DataFrame({"url": [base + p for p in paths], "host": "127.0.0.1", "stratum": "Other",
+                      "order_in_stratum": range(len(paths))}).to_csv(out / "sample.csv", index=False)
+        b1.run_retrieve()
+        return pd.read_csv(out / "retrieval.csv")["outcome"].tolist()
+
+    # The local network's filter is not a refusal by the site; two real ones are, also across sessions
+    assert session("/filter", "/secret") == ["blocked_by_local_network", "forbidden"]
+    assert session("/challenge", "/doc.pdf")[2:] == ["bot_challenge", "site_refused_twice"]
+    SEEN.clear()
+    assert session("/missing")[4:] == ["site_refused_twice"]
+    assert SEEN == []  # not even robots.txt was requested
+    last = json.loads((out / "retrieval_manifest.json").read_text())["sessions"][-1]
+    assert (last["urls_requested"], last["not_requested_site_refused_twice"]) == (0, 1)
+
+
+def test_message_of_a_file_store_is_not_a_refusal_by_the_site():
+    rec = {"outcome": "forbidden", "final_url": "https://www.a.org/x", "content_type": "application/xml"}
+    assert b1.refusing_site(rec) is None
+    assert b1.refusing_site({**rec, "content_type": "text/html"}) == "a.org"

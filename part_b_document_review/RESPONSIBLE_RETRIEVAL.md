@@ -28,7 +28,7 @@ Each practice says what is done, why, what is recorded as evidence, and whether 
 | 5 | Obey `robots.txt` | Rules for the crawler's name and for all crawlers (`*`) are followed. A URL disallowed by `robots.txt` is not requested | It is the site's stated wish about automated access | Outcome "blocked by robots.txt" per URL | Yes |
 | 6 | Limit the load | One request at a time; at least 2 seconds between requests to the same site (with and without `www.`), or the site's `Crawl-delay` if longer; when a site answers "too many requests" (HTTP 429) or "unavailable" (503), wait as asked and try only once more | Not to place an unreasonable load on publisher servers | Time of each request; 429 and 503 counts | Yes |
 | 7 | Limit what is taken | At most 10 URLs on any one site (with and without `www.` counted as one); give up after 30 seconds without an answer, and after 5 minutes for any download; downloads stop above 50 MB; each sampled URL requested once; no links followed beyond redirects | Take only what the analysis needs | Size, time and redirects per URL | Yes |
-| 8 | No circumvention | No log-in, no solving of CAPTCHAs or bot challenges, no imitation of a web browser, no paywalls, no retry from other addresses. A blocked URL is recorded as blocked | Access controls express the publisher's choice. An AI tool that bypasses them is not responsible use. A block is itself a finding at Level 1 | Outcome per URL: forbidden (403), login required, bot challenge, and so on | Yes |
+| 8 | No circumvention | No log-in, no solving of CAPTCHAs or bot challenges, no imitation of a web browser, no paywalls, no retry from other addresses. A blocked URL is recorded as blocked. After two refusals, a site is not asked for any more URLs | Access controls express the publisher's choice. An AI tool that bypasses them is not responsible use. A block is itself a finding at Level 1 | Outcome per URL: forbidden (403), login required, bot challenge, and so on | Yes |
 | 9 | Honor opt-outs | A host that asks to be left out is added to `EXCLUDED_HOSTS` in `config.py`, never requested again, and its stored files are deleted on request | Respect for the publisher's wish | Count of excluded hosts and URLs in the results; date in the journal; host names only | Yes |
 | 10 | Keep files private and temporary | Files are stored only on the author's computer (`cache/`, never committed), not redistributed, and deleted after the working paper is final | Documents keep their own terms; publishing them is not ours to do | Retention date in `CRAWLER.md` | Yes |
 | 11 | Protect personal data | Only counts of possible personal data (email addresses, telephone numbers) are recorded, never the data. The contact address never appears in outputs, logs or the results page. Temporary signed download links are shortened before they are written to the outputs | Documents may hold personal data that was not meant for reuse | Counts per document; a check that stops a run if the contact address is in any output | Yes |
@@ -46,6 +46,9 @@ The crawler records one outcome per URL. These outcomes are results in their own
 - **Not found or gone**: 404, 410, or a domain that no longer exists.
 - **Technical failure**: timeout, connection or certificate error, file above the size limit.
 - **Redirected**: to another address, possibly a general home page instead of the document.
+- **Empty answer**: the site reports success but sends nothing.
+- **Not requested after two refusals**: the site had already refused two other URLs.
+- **Blocked by the local network**: a filter on the crawler's own network, not the site's answer.
 - **Excluded on request**: the host asked to be left out.
 
 These are summarized by publisher group in the Part B section of the results page, next to the notes in the journal.
@@ -72,6 +75,9 @@ What this exercise has shown about using AI tools to retrieve IATI documents res
 16. **A limit "per site" needs a definition.** The crawler counted `www.example.org` and `example.org` as two sites, so a few sites could have received more requests than promised. Found after session 1 and corrected before any site went over the limit (session 1, 16 December 2026).
 17. **A link that works can lead to the wrong content.** A linked address now shows a gambling page, and the crawler counts it as retrieved. A successful answer does not show that the page is still the publisher's (session 1, 16 December 2026).
 18. **Links themselves can hold personal data.** One published link contains a person's email address. Checks for personal data have to cover the links, not only the documents (session 1, 16 December 2026).
+19. **The crawler's own network can distort the results.** A security filter on the local network blocked one site, and the crawler recorded it as a refusal by the publisher. Refusals have to be checked for their source before a publisher is described as closed (session 2, 16 December 2026).
+20. **A success code can come with nothing.** Eight sites answered "accepted" with an empty page, and one "PDF" was a short error message. Success has to be judged from the content, not the code (session 2, 16 December 2026).
+21. **A site that refuses once usually refuses again.** 15 of 17 sites refused a second, different URL. Asking a closed site for more documents adds load and little information (session 2, 16 December 2026).
 
 ## Points for an IATI policy on AI and automated access
 
