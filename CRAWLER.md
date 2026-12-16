@@ -2,6 +2,8 @@
 
 If you found `iati-ai-readiness` in your server logs, this page explains what it is.
 
+**The retrieval ended on 16 December 2026. The crawler is no longer running.** Questions and requests to delete files are still welcome (see the end of this page).
+
 ## What it is
 
 A research crawler for a working paper on how ready the documents linked from IATI data are for use by AI tools. IATI, the International Aid Transparency Initiative, is a standard that aid organizations use to publish data about their activities. Many publishers add links to documents on their own websites, such as project reports, evaluations and budgets. The paper is part of the IATI State of the Data report.
@@ -10,7 +12,7 @@ The crawler checks whether those linked documents can be retrieved and read by a
 
 ## What it does
 
-- Requests a sample of about 2,000 document addresses, drawn from all IATI publishers, **each once**, and **at most 10 addresses on any one site** (with and without `www.` counted as one site), plus its `robots.txt`, which is read again in each session so that new rules are followed (and separately for `http` and `https` addresses).
+- Requests a sample of about 2,000 document addresses, drawn from all IATI publishers, **each once**, and **at most 10 addresses on any one site** (with and without `www.` counted as one site; see the note on redirects below), plus its `robots.txt`, which is read again in each session so that new rules are followed (and separately for `http` and `https` addresses).
 - Sends **one request at a time**, with at least **2 seconds** between requests to the same site, or longer if your `robots.txt` sets a `Crawl-delay` (rounded up to whole seconds). If a site answers that it is busy, the crawler waits as asked and tries once more.
 - Follows **`robots.txt`**. To exclude this crawler only, add:
 
@@ -25,7 +27,9 @@ The crawler checks whether those linked documents can be retrieved and read by a
 
 ## When
 
-A test of 50 addresses on 8 December 2026, then the sample in a few short sessions of at most 30 minutes each, in December 2026 and January 2027. Each session is started and watched by a person.
+A test of 50 addresses on 8 December 2026, then the sample in six sessions of about 30 minutes each on 16 December 2026. Each session was started by a person, who watched it. No further sessions are planned. If that changes, this page will be updated first.
+
+**Redirects.** The limit of 10 addresses per site counts the addresses that publishers listed. Some of them redirect to another site, so three sites ended up answering for more than 10: `ec.europa.eu` (20), `youtube.com` (15) and `projects.rvo.nl` (11). These requests were spread over several sessions, with the usual pauses.
 
 ## What happens to the files
 

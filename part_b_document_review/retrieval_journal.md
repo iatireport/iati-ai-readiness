@@ -253,3 +253,43 @@ Checked afterwards with no web access:
 - **More errors sent as successes.** One page is titled "Error", and two "PDF" files are the same 19 characters saying that the file does not exist.
 
 *For the findings:* when an organization changes its name or merges, document links left on the old address can stop working all at once.
+
+### 16 December 2026, Author: mailbox checked, session 6 approved
+
+The author checked the project mailbox after session 5: no opt-out requests. The author then approved retrieval session 6 (one session only).
+
+*For the findings:* practices 2 and 12.
+
+### 16 December 2026, Assistant: session 6, the last one (407 URLs, 123 sites)
+
+The author ran the session in their own terminal from 20:09 to 20:37 UTC, with crawler version 0.6. It ended by itself after 28 minutes, because no URL was left. The computer did not sleep and the connection held. 377 URLs were handled and 30 were passed over because their site had refused twice.
+
+Outcomes: 219 retrieved, 87 not found, 30 not requested after two refusals, 29 blocked by `robots.txt`, 28 `robots.txt` unavailable, 3 forbidden, 3 log-in required, 2 bot checks, 2 connection errors, 2 crawl delay too long, 1 server error and 1 timeout. No site answered "too many requests".
+
+- **More requests per site than before.** With few sites left, one site received up to 6 requests for documents in the session, at least 21 seconds apart.
+- **Links that were never meant to last.** Three sampled links of one publisher carry a one-time code in the address (a "nonce", used by websites to protect a single visit). All three lead to a missing page. There are 11 such links in the whole bulk copy.
+
+*For the findings:* some links were copied from a browser in a form that could not work for anyone else later.
+
+### 16 December 2026, Assistant: retrieval complete
+
+All sampled URLs now have an outcome, except the 41 left out by the limit per site. The retrieval took a pilot and six supervised sessions, about three hours in all, on 593 sites. No opt-out request had been received when the last session was approved.
+
+| Outcome (2,006 sampled URLs) | URLs | Share |
+|---|---|---|
+| Retrieved | 1,032 | 51.4% |
+| Not found | 363 | 18.1% |
+| Closed to the crawler | 432 | 21.5% |
+| Not reached, or technical error | 178 | 8.9% |
+| Blocked by the local network | 1 | 0.0% |
+
+"Closed" is: blocked by `robots.txt` 179, not requested after two refusals 103, bot check 68, forbidden 49, log-in required 14, crawl delay too long 9, empty answer 8, too many requests 2. 369 URLs (18.4%) gave a PDF or Office file; most of the other retrieved URLs are web pages.
+
+What to keep in mind when these figures are used:
+
+- "Retrieved" is too high as a measure of documents. It includes web pages with no text, error pages sent as successes, and at least three addresses that now show gambling pages. The next phase reads the content.
+- 103 URLs count as closed because of how their site answered two others, not because they were tried.
+- The limit of 10 URLs per site counts published addresses. Because of redirects, three sites ended up answering for more: one service of the European Commission for 20, YouTube for 15 and one Dutch government site for 11, spread over several sessions.
+- 41 of the sampled URLs belong to the pilot, whose log-in and bot-check labels (5 URLs) are partly unreliable.
+
+*For the findings:* of the document links sampled, about half returned something, and fewer than one in five returned a document file.
