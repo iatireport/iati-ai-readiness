@@ -81,6 +81,7 @@ What this exercise has shown about using AI tools to retrieve IATI documents res
 22. **A crawler has to know when the fault is its own.** When the computer lost its internet connection, the crawler recorded about 1,000 links as dead in under three minutes. A tool that judges other organizations' links must first check its own connection; the crawler now does (session 3, 16 December 2026).
 23. **Abandoned addresses are taken over.** Three published addresses now show gambling pages. Anyone, or any AI tool, that follows the link from open IATI data arrives there (sessions 1 and 3, 16 December 2026).
 24. **A limit can fail without anyone noticing.** The computer fell asleep during a session, the crawler's clock stopped with it, and the session ran a minute over its 30-minute limit. Limits have to be checked afterwards against the recorded times, not assumed (session 4, 16 December 2026).
+25. **Documents can be lost when an organization changes.** All 7 files tried on the address of a government department that no longer exists were refused, while files on its successor's address were retrieved. Links need to be moved along with the files (session 5, 16 December 2026).
 
 ## Points for an IATI policy on AI and automated access
 

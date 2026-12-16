@@ -231,3 +231,25 @@ Checked afterwards with no web access:
 The assistant suggested ending a session automatically when the computer has slept, and correcting the timeout recorded while it slept. The author decided against both: the author keeps the computer awake by hand during sessions. The timeout stays in the results as recorded, with the caveat in the entry above. Crawler version 0.6 stays in use.
 
 *For the findings:* supervision can rest on the person instead of on the code, as long as it is clear which one is relied on.
+
+### 16 December 2026, Author: session 5 approved
+
+The author approved retrieval session 5 (one session only), on the condition that the project mailbox had been checked and held no opt-out request.
+
+*For the findings:* practice 12.
+
+### 16 December 2026, Assistant: session 5 (462 URLs, 203 sites)
+
+The author ran the session in their own terminal from 19:37 to 20:07 UTC, with crawler version 0.6, and kept the computer awake. The session stayed within 30 minutes, the computer did not sleep and the connection held. 419 URLs were handled and 43 were passed over because their site had refused twice. 407 URLs are left on 123 sites, 21 of them on sites that have refused twice. Every site in the sample has now been contacted or tried at least once.
+
+Outcomes: 250 retrieved, 80 not found, 46 blocked by `robots.txt`, 43 not requested after two refusals, 33 `robots.txt` unavailable, 3 crawl delay too long, 3 forbidden, 2 log-in required, 1 bot check and 1 connection error. No site answered "too many requests".
+
+Checked afterwards with no web access:
+
+- **The session covered more URLs because the crawler reached a second and third round.** The same site received at most three requests for documents in the session, and at least 5.9 minutes passed between two of them.
+- **101 of the 250 retrieved URLs are PDF or Office files**; the share was 34% in session 3 and 35% in session 4, and is 40% here.
+- **An old address of a government department no longer serves its files.** All 7 files tried so far on the former address of the United Kingdom's aid department were refused with the message that file stores also send for missing files. Files on the address of the department that replaced it were all retrieved (also 7). The old address is rare in the data: 56 unique URLs, against 22,541 on the new one.
+- **Some sites never answer.** 14 sites have been tried at least three times, with a different URL each time, and their `robots.txt` could never be read, so nothing was requested from them.
+- **More errors sent as successes.** One page is titled "Error", and two "PDF" files are the same 19 characters saying that the file does not exist.
+
+*For the findings:* when an organization changes its name or merges, document links left on the old address can stop working all at once.
