@@ -33,7 +33,7 @@ A test of 50 addresses on 8 December 2026, then the sample in six sessions of ab
 
 ## What happens to the files
 
-Files are stored only on the researcher's computer for the analysis. They are **not redistributed** or published, and they are deleted when the working paper is final. A small subsample of extracted text is reviewed with an AI model through a paid service. The provider's terms on how it may use that text are checked before anything is sent, and are stated in the method. Documents are not collected to train AI models. The published results are counts and shares by type of publisher, with notes on individual publishers based on their public IATI data.
+The files are stored on the researcher's computer for the analysis. They are **not redistributed** or published, and they are deleted when the working paper is final. The code was written and the results were checked with an AI coding assistant (Claude Code, by Anthropic). To check the results, the assistant read short excerpts of some of the files, which were processed by its provider. An earlier version of this page did not say so. A further review of a small subsample of extracted text by an AI model is planned. The provider's terms on how it may use that text will be checked before that review, and stated in the method. The project does not collect documents to train AI models. The published results are counts and shares by type of publisher, with notes on individual publishers based on their public IATI data.
 
 ## How to be left out, or ask a question
 

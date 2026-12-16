@@ -208,7 +208,7 @@ def n_chars(text: str) -> int:
 
 # Sites that show a file or a video inside their own page. The text of the page is the site's, not the document's.
 VIEWER_SITES = ("youtube.com", "youtu.be", "vimeo.com", "issuu.com", "drive.google.com", "box.com")
-# The four old Office files (doc, xls) of the sample, opened by hand on 16 December 2026: all hold text.
+# The four old Office files (doc, xls) of the sample, read separately by the assistant on 16 December 2026: all hold text.
 OLD_OFFICE_WITH_TEXT = {"83d0c7fd", "15fd6f35", "874062da", "385b8a74"}  # start of the file name in the cache
 
 
@@ -219,7 +219,7 @@ def text_status(x: dict, file: str = "", url: str = "") -> str:
     if x["type"] in ("image", "video"):
         return "not a text format"
     if x["type"] in ("doc", "xls", "ppt", "old office"):
-        return "text, checked by hand" if file[:8] in OLD_OFFICE_WITH_TEXT else "check by hand"
+        return "text, checked separately" if file[:8] in OLD_OFFICE_WITH_TEXT else "check by hand"
     host = urlsplit(str(url)).hostname or ""
     if x["type"] == "html" and any(host == v or host.endswith("." + v) for v in VIEWER_SITES):
         return "viewer page"

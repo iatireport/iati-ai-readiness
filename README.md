@@ -24,7 +24,7 @@ Part B is also a test of responsible AI-assisted retrieval: how the documents ca
 | Folder or file | Content |
 |---|---|
 | `part_a_metadata/a1_extract.py` | Part A: document links, unique URLs, activities and the Part A measures |
-| `part_b_document_review/` | Part B (in progress): `b1_sample_retrieve.py` (sample and crawler), `b2_read.py` (reads the retrieved files), `false_successes.csv` (pages confirmed by hand as errors, advertisements or placeholders), responsible retrieval practices and the retrieval journal |
+| `part_b_document_review/` | Part B (in progress): `b1_sample_retrieve.py` (sample and crawler), `b2_read.py` (reads the retrieved files), `false_successes.csv` (pages confirmed by the author as errors, advertisements or placeholders), responsible retrieval practices and the retrieval journal |
 | `CRAWLER.md` | Information for website administrators about the crawler |
 | `config.py` | Paths and the few method settings, each with a comment |
 | `reference/` | IATI codelists and 2025 exchange rates, with their sources (`reference/README.md`) |

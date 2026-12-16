@@ -390,3 +390,14 @@ The strict measure finds a mention of the activity in 107 of 338 document files 
 The author asked what a "Southern NGO" is. The name had been given to the group of national, regional and partner-country NGOs when the sample was designed, and nobody had checked it since. About half of the group's sampled URLs (174 of 335) come from publishers based in donor countries, such as Belgium and the Netherlands. The author decided to rename the group "National and regional NGOs". The sample and the results did not change (see `METHODS.md`).
 
 *For the findings:* a label that sounds familiar can carry a claim that the data do not support. Here it would have presented Belgian and Dutch organizations as organizations of the Global South. A simple question from the author found it; no test could have.
+
+### 16 December 2026, Assistant: excerpts of documents had already reached an AI provider
+
+The author asked how the planned AI-assisted review differs from the work already done with an AI assistant. The question showed two faults:
+
+- **Excerpts were sent without a check of the terms.** To check labels in Phase 5, the assistant read short excerpts of more than 100 texts and images of a few pages. The assistant is itself an AI model run by a provider, so these excerpts were processed there. Email addresses and long numbers were masked, but names of people were not. Saved web pages were also looked at in Phase 4; how many was not recorded. `CRAWLER.md` said that the provider's terms are checked before anything is sent. The assistant did not point this out beforehand.
+- **"By hand" was wrong.** The method notes and the assistant's summaries described its own checks as made by hand. No person has compared the labels with the files. The author confirmed the 17 false successes from the assistant's descriptions.
+
+`CRAWLER.md`, `METHODS.md`, the README and the practices were corrected. The author then checked the account used for the assistant: the setting that allows sessions to be used to improve the provider's models is off. How long the provider keeps the text is still to be checked.
+
+*For the findings:* the line between "a tool that helps to write code" and "an AI that reads the documents" disappears in practice. Both send content to a provider.
