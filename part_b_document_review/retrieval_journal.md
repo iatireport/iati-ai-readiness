@@ -203,3 +203,31 @@ The author approved two changes, made and tested on this computer only:
 - **The crawler checks its own connection.** When a site cannot be reached, the crawler connects to github.com, which is not a publisher site and already hosts the project's information page. If that fails too, the session ends and the site is not blamed.
 
 *For the findings:* removing results needs a stated rule, a copy of what was removed, and a reason that does not depend on what the results say.
+
+### 16 December 2026, Author: session 4 approved
+
+The author approved retrieval session 4 (one session only) after crawler version 0.6 was on GitHub, on the condition that the project mailbox had been checked and held no opt-out request.
+
+*For the findings:* practice 12.
+
+### 16 December 2026, Assistant: session 4 (262 URLs, 262 sites)
+
+The author ran the session in their own terminal from 19:00 to 19:31 UTC, with crawler version 0.6. The internet connection held. 246 URLs were requested and 16 were not, because their site had refused twice. 73 of the sites had not been contacted before. 869 URLs are left on 203 sites, 55 of them on sites that have refused twice.
+
+Outcomes: 130 retrieved, 50 not found, 32 blocked by `robots.txt`, 24 `robots.txt` unavailable, 16 not requested after two refusals, 5 bot checks, 2 timeouts, and 1 each for forbidden, log-in required and crawl delay too long. No site answered "too many requests".
+
+Checked afterwards with no web access:
+
+- **The session ran about one minute over its limit.** The last request started 31 minutes after the beginning instead of at most 30. The computer had gone to sleep for a little over a minute, because nobody was using the keyboard or mouse, and the crawler's clock stops while the computer sleeps. No site received more than one URL. The same fault could have been worse: a computer closed during a session would have carried on with the remaining minutes when it was opened again, hours or days later.
+- **One timeout is probably not the site's fault.** The request was under way when the computer went to sleep.
+- **Bot checks come from sites known to have them.** All 5 are the hidden checks with an empty page seen in sessions 2 and 3.
+- **The wait asked by two sites was followed in full.** Both ask for 60 seconds between requests, the longest the crawler accepts. One URL took three minutes, because it also redirects.
+- **Another address that is no longer the publisher's.** One link to a PDF study now returns a one-line page that forwards visitors to what looks like a placeholder page for an unused domain name. It counts as "retrieved".
+
+*For the findings:* a time limit is only as good as the clock behind it, and a session is supervised only while the computer and the person are both awake to it.
+
+### 16 December 2026, Author: no change to the crawler after session 4
+
+The assistant suggested ending a session automatically when the computer has slept, and correcting the timeout recorded while it slept. The author decided against both: the author keeps the computer awake by hand during sessions. The timeout stays in the results as recorded, with the caveat in the entry above. Crawler version 0.6 stays in use.
+
+*For the findings:* supervision can rest on the person instead of on the code, as long as it is clear which one is relied on.
