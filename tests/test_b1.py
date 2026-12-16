@@ -50,7 +50,7 @@ PDF = b"%PDF-1.4 test document"
 SEEN = []  # (time, path, user agent, From) of every request the test server receives
 BUSY = {"count": 0}
 ROBOTS = b"User-agent: *\nDisallow: /private/\n"
-SITE = {"robots": ROBOTS}  # what the test server sends as robots.txt
+SITE = {"robots": ROBOTS, "robots_status": 200}  # what the test server sends as robots.txt
 
 
 class FakeSite(http.server.BaseHTTPRequestHandler):
@@ -59,7 +59,7 @@ class FakeSite(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         SEEN.append((time.monotonic(), self.path, self.headers.get("User-Agent"), self.headers.get("From")))
         routes = {
-            "/robots.txt": (200, "text/plain", SITE["robots"]),
+            "/robots.txt": (SITE["robots_status"], "text/plain", SITE["robots"]),
             "/doc.pdf": (200, "application/pdf", PDF),
             "/my%20report.pdf": (200, "application/pdf", PDF),
             "/missing": (404, "text/html", b"<html>not here</html>"),
@@ -118,7 +118,7 @@ def site(tmp_path, monkeypatch):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     SEEN.clear()
     BUSY["count"] = 0
-    SITE["robots"] = ROBOTS
+    SITE.update(robots=ROBOTS, robots_status=200)
     yield f"http://127.0.0.1:{server.server_port}", b1.Crawler("test@example.org", tmp_path)
     server.shutdown()
 
@@ -198,3 +198,32 @@ def test_ctrl_c_ends_a_session_cleanly(site, tmp_path, monkeypatch):
     manifest = json.loads((out / "retrieval_manifest.json").read_text())
     assert [(s["stopped_by_hand"], s["urls_requested"]) for s in manifest["sessions"]] == [(True, 2), (False, 1)]
     assert manifest["pilot"] == {"run": "pilot", "code_version": "abc"}  # kept through both sessions
+
+
+def test_www_and_plain_address_are_one_site(site, monkeypatch):
+    # The limit: 6 URLs on www.a.org and 6 on a.org, 2 of them already requested -> 8 of the other 10 may follow
+    urls = [f"https://{w}a.org/{i}" for i in range(6) for w in ("", "www.")] + ["https://b.org/1"]
+    sample = pd.DataFrame({"url": urls, "stratum": "Other", "order_in_stratum": range(len(urls))})
+    done, todo = sample["url"][:2], b1.crawl_order(sample[2:])
+    kept = b1.within_site_limit(todo, done)
+    assert kept["url"].map(b1.site_of).value_counts().to_dict() == {"a.org": config.MAX_PER_HOST - 2, "b.org": 1}
+
+    # The pause and the opt-out (no connection is made: the opener is replaced)
+    _, crawler = site
+    times = []
+    monkeypatch.setattr(crawler.opener, "open", lambda *a, **k: times.append(time.monotonic()))
+    crawler.open("https://www.a.org/1")
+    crawler.open("https://a.org/2")
+    assert times[1] - times[0] >= 0.19
+    monkeypatch.setattr(config, "EXCLUDED_HOSTS", {"www.a.org"})
+    assert crawler.not_allowed("https://a.org/3") == ("not read", "excluded_on_request")
+    assert len(times) == 2
+
+
+def test_reason_is_kept_when_robots_txt_cannot_be_read(site):
+    base, crawler = site
+    SITE["robots_status"] = 500
+    rec = crawler.fetch(base + "/doc.pdf")
+    assert (rec["outcome"], rec["error"]) == ("robots_unavailable", "robots.txt: HTTP 500")
+    rec = crawler.fetch("http://127.0.0.1:1/doc.pdf")  # nothing listens on port 1 of this computer
+    assert rec["outcome"] == "robots_unavailable" and "refused" in rec["error"]

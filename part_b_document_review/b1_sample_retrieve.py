@@ -36,6 +36,8 @@ How the sample is drawn (decisions in METHODS.md):
   4. Within each publisher, keep the 40 URLs with the lowest numbers (the publisher cap).
   5. Go through the URLs from the lowest number up, and take a URL if its stratum has fewer
      than 400 and its host has fewer than 10 in the sample so far (the host cap).
+"retrieve" also leaves out URLs that would bring a site above 10, counting www.example.org and example.org
+as one site (added after session 1; the sample itself was not redrawn).
 
 In R terms, steps 3 and 4 are:
   urls |> mutate(key = runif(n())) |> slice_min(key, n = 40, by = main_publisher)
@@ -75,6 +77,12 @@ def host_of(url: str) -> str | None:
         return urlsplit(url).hostname
     except ValueError:
         return None
+
+
+def site_of(url: str) -> str:
+    """The site a URL is on: its host name without "www.", so that www.example.org and example.org
+    count as one site for the limit per site, the pauses and the opt-outs."""
+    return (host_of(url) or "").removeprefix("www.")
 
 
 def draw_sample(urls: pd.DataFrame, seed: int = config.SAMPLE_SEED) -> pd.DataFrame:
@@ -253,19 +261,20 @@ class Crawler:
         self.headers = {"User-Agent": config.user_agent(contact), "From": contact, "Accept": "*/*"}
         self.cache = cache
         self.opener = urllib.request.build_opener(NoRedirect)
-        self.last_request: dict[str, float] = {}  # host -> time of the last request to it
-        self.delay: dict[str, float] = {}  # host -> seconds between requests (2, or a longer Crawl-delay)
+        self.last_request: dict[str, float] = {}  # site -> time of the last request to it
+        self.delay: dict[str, float] = {}  # site -> seconds between requests (2, or a longer Crawl-delay)
         self.robots: dict[str, tuple[str, RobotFileParser | None]] = {}  # site -> ("found", rules) etc.
+        self.robots_error: dict[str, str] = {}  # robots.txt address -> why it could not be read
         self.sent: list[str] = []  # addresses requested so far for the current sampled URL
 
     def open(self, url: str):
-        """One request, after waiting so that requests to the same host are far enough apart.
+        """One request, after waiting so that requests to the same site are far enough apart.
         Redirects and HTTP errors come back as responses too (they have a status, headers and a body)."""
-        host = urlsplit(url).hostname or ""
-        wait = self.last_request.get(host, -1e9) + self.delay.get(host, config.MIN_SECONDS_PER_HOST) - time.monotonic()
+        site = site_of(url)
+        wait = self.last_request.get(site, -1e9) + self.delay.get(site, config.MIN_SECONDS_PER_HOST) - time.monotonic()
         if wait > 0:
             time.sleep(wait)
-        self.last_request[host] = time.monotonic()
+        self.last_request[site] = time.monotonic()
         self.sent.append(url)
         try:
             return self.opener.open(urllib.request.Request(url, headers=self.headers), timeout=config.TIMEOUT_SECONDS)
@@ -292,7 +301,8 @@ class Crawler:
                     break
                 response = self.open(urljoin(robots_url, location))
             status, body = response.status, response.read(500_000)
-        except (OSError, ValueError, http.client.HTTPException):
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            self.robots_error[robots_url] = f"robots.txt: {type(e).__name__}: {e}"[:300]
             return ("unavailable", None)
         if 200 <= status < 300:
             # "utf-8-sig" drops the invisible mark (BOM) some editors put at the start of a file. With the
@@ -304,12 +314,15 @@ class Crawler:
             rules = RobotFileParser()
             rules.parse(text.splitlines())
             return ("found", rules)
-        return ("none", None) if 400 <= status < 500 else ("unavailable", None)
+        if 400 <= status < 500:
+            return ("none", None)
+        self.robots_error[robots_url] = f"robots.txt: HTTP {status}"
+        return ("unavailable", None)
 
     def not_allowed(self, url: str) -> tuple[str, str | None]:
         """The robots state of the URL's site, and the outcome if the URL may not be requested (else None)."""
-        host = urlsplit(url).hostname or ""
-        if host in config.EXCLUDED_HOSTS:
+        site = site_of(url)
+        if site in {h.removeprefix("www.") for h in config.EXCLUDED_HOSTS}:
             return ("not read", "excluded_on_request")
         state, rules = self.site_rules(url)
         if state == "unavailable":
@@ -321,9 +334,10 @@ class Crawler:
             if delay:
                 if float(delay) > config.MAX_CRAWL_DELAY:
                     return (state, "crawl_delay_too_long")
-                if host not in self.delay:
-                    log.info("%s asks for %s seconds between requests (Crawl-delay)", host, delay)
-                self.delay[host] = max(config.MIN_SECONDS_PER_HOST, float(delay))
+                if site not in self.delay:
+                    log.info("%s asks for %s seconds between requests (Crawl-delay)", site, delay)
+                # www.example.org and example.org may ask for different delays: follow the longer one
+                self.delay[site] = max(config.MIN_SECONDS_PER_HOST, float(delay), self.delay.get(site, 0))
         return (state, None)
 
     def fetch(self, url: str) -> dict:
@@ -340,7 +354,10 @@ class Crawler:
                 if urlsplit(current).scheme not in ("http", "https") or not urlsplit(current).hostname:
                     return self.done(rec, start, "invalid_url", chain=chain)
                 rec["robots"], refused = self.not_allowed(current)
-                rec["crawl_delay"] = self.delay.get(urlsplit(current).hostname or "")
+                rec["crawl_delay"] = self.delay.get(site_of(current))
+                if refused == "robots_unavailable":  # keep the reason: no such domain, no answer, server error ...
+                    parts = urlsplit(current)
+                    rec["error"] = self.robots_error.get(f"{parts.scheme}://{parts.netloc}/robots.txt")
                 if refused:
                     return self.done(rec, start, refused, chain=chain)
                 response = self.open(current)
@@ -462,10 +479,18 @@ def check_no_contact(folder: Path, contact: str) -> None:
 
 
 def crawl_order(todo: pd.DataFrame) -> pd.DataFrame:
-    """Take hosts in turn (first URL of each host, then the second, ...), so that the wait between two
-    requests to the same host is mostly spent on other hosts."""
-    todo = todo.assign(turn=todo.groupby(todo["host"].fillna("")).cumcount())
+    """Take sites in turn (first URL of each site, then the second, ...), so that the wait between two
+    requests to the same site is mostly spent on other sites."""
+    todo = todo.assign(turn=todo.groupby(todo["url"].map(site_of)).cumcount())
     return todo.sort_values(["turn", "stratum", "order_in_stratum"]).drop(columns="turn")
+
+
+def within_site_limit(todo: pd.DataFrame, done_urls: pd.Series) -> pd.DataFrame:
+    """The URLs still to request, in crawl order, without those that would bring a site above
+    config.MAX_PER_HOST URLs in all (pilot and earlier sessions included)."""
+    already = todo["url"].map(site_of).map(done_urls.map(site_of).value_counts()).fillna(0)
+    place = todo.groupby(todo["url"].map(site_of)).cumcount() + 1  # 1st, 2nd, ... URL left on its site
+    return todo[already + place <= config.MAX_PER_HOST]
 
 
 def run_retrieve() -> None:
@@ -481,16 +506,21 @@ def run_retrieve() -> None:
                         handlers=[logging.StreamHandler(), logging.FileHandler(out / "b1.log", mode="a")])
     sample = pd.read_csv(out / "sample.csv", keep_default_na=False, na_values=[""])
     results_file = out / "retrieval.csv"
+    done_urls = pd.Series(dtype=str)
     if results_file.exists():
         done = pd.read_csv(results_file)
         if list(done.columns) != FIELDS:  # columns added since the pilot: rewrite the file with all of them
             done.reindex(columns=FIELDS).to_csv(results_file, index=False)
-        sample = sample[~sample["url"].isin(done["url"])]
-    todo = crawl_order(sample)
+        done_urls = done["url"]
+        sample = sample[~sample["url"].isin(done_urls)]
+    todo = within_site_limit(crawl_order(sample), done_urls)
+    over_limit = len(sample) - len(todo)
     session = pd.Timestamp.now("UTC").isoformat(timespec="seconds")
     stop_at = time.monotonic() + 60 * config.SESSION_MINUTES
-    log.info("Session %s: %s URLs left on %s hosts; this session stops starting new requests after %s minutes",
-             session, len(todo), todo["host"].nunique(), config.SESSION_MINUTES)
+    if over_limit:
+        log.info("%s sampled URLs are left out, because their site already has %s", over_limit, config.MAX_PER_HOST)
+    log.info("Session %s: %s URLs left on %s sites; this session stops starting new requests after %s minutes",
+             session, len(todo), todo["url"].map(site_of).nunique(), config.SESSION_MINUTES)
 
     crawler = Crawler(contact, config.cache_dir())
     new_file = not results_file.exists()
@@ -531,6 +561,7 @@ def run_retrieve() -> None:
                 "MAX_PER_HOST", "SESSION_MINUTES", "MIN_SECONDS_PER_HOST", "TIMEOUT_SECONDS", "DOWNLOAD_SECONDS",
                 "MAX_BYTES", "MAX_REDIRECTS", "MAX_WAIT_SECONDS", "MAX_CRAWL_DELAY"]},
             "excluded_hosts": sorted(config.EXCLUDED_HOSTS),
+            "left_out_over_site_limit": over_limit,
             "sessions": sessions,
             "outcomes_all_sessions": results["outcome"].value_counts().to_dict(),
             "outcome_meanings": OUTCOMES,

@@ -102,3 +102,36 @@ Before asking for approval of the first retrieval session, the assistant checked
 The author asked for these to be fixed before any session. Each crawler fix has a local test. Crawler version 0.3.
 
 *For the findings:* a crawler can break a rule it was written to follow, with all its tests passing and no sign in its results. Respect for `robots.txt` has to be tested with irregular files, and what is promised to website administrators has to be compared with what the code does.
+
+### 16 December 2026, Author: session 1 approved
+
+The author approved retrieval session 1 (one session only) after crawler version 0.3 and the corrected `CRAWLER.md` were on GitHub, on the condition that the project mailbox had been checked and held no opt-out request. Approval given in the working session, before any request.
+
+*For the findings:* practice 12.
+
+### 16 December 2026, Assistant: session 1 (301 URLs, 301 hosts)
+
+The author ran the session in their own terminal from 16:59 to 17:29 UTC, with crawler version 0.3. It ended by itself at the 30-minute limit. Each host was asked for one URL. No site answered "too many requests". 1,705 URLs are left.
+
+Outcomes: 143 retrieved, 56 not found, 41 `robots.txt` unavailable, 22 bot checks, 18 blocked by `robots.txt`, 16 forbidden, and 1 each for log-in required, crawl delay too long, too many redirects, server error and connection error.
+
+What the saved pages show, checked afterwards with no web access:
+
+- **Few retrieved URLs are files.** Of the 143, 33 are PDF or Office files, 4 are images and 106 are web pages. For 31 of the 106, the address that was published is a website's home page. 14 pages have almost no text without JavaScript (under 600 characters).
+- **Bot checks are real this time.** All 22 pages are from security services. 19 are checks; 3 say outright that the visitor has been blocked, so they are refusals rather than checks. The label does not separate the two.
+- **Refusals are mostly automatic.** Most of the 16 "forbidden" pages are short standard messages from a security or delivery service. One comes from a file store that gives the same message for missing files.
+- **"`robots.txt` unavailable" mixes different things.** 10 of the 41 failed in under 0.1 seconds, which suggests that the domain no longer exists, and 11 gave no answer in 30 seconds, among them the sites of three Australian government departments. The crawler does not record the reason, so these cannot be told apart with certainty.
+- **A page that loaded but is no longer the publisher's.** One linked address now shows an online gambling page. It counts as "retrieved".
+- **Personal data in a published link.** One document link is the address of a search in a private mailbox and contains a person's email address. `robots.txt` did not allow it, so it was not requested.
+- **The cap per site has a gap.** An address with `www.` and the same address without it count as two hosts. No site was asked for more than two URLs in this session, but in the full sample 10 sites have more than 10 URLs (at most 18), which is more than `CRAWLER.md` promises. The pause between requests is also counted separately for the two. To be settled before session 2.
+
+*For the findings:* 56 of 301 links (19%) lead to a page that is not there, and 56 others were closed to the crawler by `robots.txt`, a refusal or a bot check. These are counts for the first URL of each host in four strata, not results for the sample.
+
+### 16 December 2026, Author and Assistant: changes after session 1, crawler 0.4
+
+The author approved two changes, made and tested on this computer only:
+
+- **One limit per site.** `www.example.org` and `example.org` now count as one site for the limit of 10 URLs, the pause between requests and opt-outs. Counting also showed that the pilot had to be included: nine of its URLs are not in the final sample but are on file stores that the sample uses too. 41 sampled URLs on 13 sites are therefore left out, 32 because of the two forms of the address and 9 because of the pilot. 1,664 URLs are left to request.
+- **The reason is kept when `robots.txt` cannot be read**, so that domains that no longer exist can be told apart from sites that do not answer. The 41 cases of session 1 stay without a reason, because they are not requested again.
+
+*For the findings:* keeping a promise about load means counting every request the project has made to a site, tests and pilots included.
