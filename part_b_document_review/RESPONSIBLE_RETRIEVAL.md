@@ -67,6 +67,8 @@ What this exercise has shown about using AI tools to retrieve IATI documents res
 11. **Some publishers close their document hosts.** One government publisher's document server asks all crawlers to stay out. Whether this is intended for documents linked from open IATI data is a question for the publisher.
 12. **Supervision means watching, not only approving.** The pilot was approved but run in the background. Retrieval now runs only in short sessions that the author starts, watches and ends.
 13. **Outputs can carry things that look like credentials.** Temporary signed download links ended up in the outputs and are now shortened.
+14. **Passing tests do not show that the rules are followed.** All tests passed, yet the crawler could miss a site's `robots.txt` block because of an invisible mark at the start of the file. Permission rules need tests with the irregular files that real sites publish, and a fresh check before each new stage (16 December 2026).
+15. **Public statements about a crawler have to be checked against the code.** The information page promised one `robots.txt` request per site, but the crawler reads the file again in each session. The page was corrected before any session ran (16 December 2026).
 
 ## Points for an IATI policy on AI and automated access
 

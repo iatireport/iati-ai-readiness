@@ -18,13 +18,15 @@ are left; the next session is started by hand. It writes:
 
   retrieval.csv            one row per requested URL: what happened (the outcome) and what came back.
                            The 50 URLs of the pilot (8 December 2026, crawler 0.1) have pilot = True
-  retrieval_manifest.json  the settings, the user agent (without the contact address) and counts
+  retrieval_manifest.json  the settings, the user agent (without the contact address), counts, one entry
+                           per session, and the pilot's own manifest under "pilot"
   b1.log                   the log
   and every page or file received, including error and log-in pages, to
   cache/bulk_<index date>/ (never committed or shared), so that outcomes can be checked by hand.
 
 Each URL is requested once. A session that stops can be started again: URLs already in
-retrieval.csv are skipped. The rules (robots.txt, waits, redirects, what counts as a
+retrieval.csv are skipped. Ctrl-C ends a session at once and still writes the manifest; a URL whose
+request was already sent is recorded as "interrupted" and is not requested again. The rules (robots.txt, waits, redirects, what counts as a
 login page or a bot challenge) are described above each function below.
 
 How the sample is drawn (decisions in METHODS.md):
@@ -46,6 +48,8 @@ import hashlib
 import http.client
 import json
 import logging
+import math
+import re
 import ssl
 import sys
 import time
@@ -160,6 +164,7 @@ OUTCOMES = {
     "robots_unavailable": "robots.txt could not be read because of a server error or no answer; not requested",
     "crawl_delay_too_long": "robots.txt asks for more than config.MAX_CRAWL_DELAY seconds between requests; not requested",
     "excluded_on_request": "the host asked to be left out (config.EXCLUDED_HOSTS); not requested",
+    "interrupted": "the session was stopped with Ctrl-C after this URL was requested; not requested again",
 }
 FIELDS = ["url", "stratum", "pilot", "session", "url_encoded", "request_url", "robots", "crawl_delay", "outcome",
           "http_status", "final_url", "n_redirects", "redirects", "content_type", "sniffed_type", "bytes", "sha256",
@@ -251,6 +256,7 @@ class Crawler:
         self.last_request: dict[str, float] = {}  # host -> time of the last request to it
         self.delay: dict[str, float] = {}  # host -> seconds between requests (2, or a longer Crawl-delay)
         self.robots: dict[str, tuple[str, RobotFileParser | None]] = {}  # site -> ("found", rules) etc.
+        self.sent: list[str] = []  # addresses requested so far for the current sampled URL
 
     def open(self, url: str):
         """One request, after waiting so that requests to the same host are far enough apart.
@@ -260,13 +266,14 @@ class Crawler:
         if wait > 0:
             time.sleep(wait)
         self.last_request[host] = time.monotonic()
+        self.sent.append(url)
         try:
             return self.opener.open(urllib.request.Request(url, headers=self.headers), timeout=config.TIMEOUT_SECONDS)
         except urllib.error.HTTPError as response:
             return response
 
     def site_rules(self, url: str) -> tuple[str, RobotFileParser | None]:
-        """robots.txt of the URL's site, read once per site, following RFC 9309 (the robots.txt standard):
+        """robots.txt of the URL's site, read once per site and session, following RFC 9309 (the robots.txt standard):
         an answer in the 400s (for example 404, no file) means no rules; a server error or no answer
         means the site may not be crawled for now. Returns ("found", rules), ("none", None) or
         ("unavailable", None)."""
@@ -288,8 +295,14 @@ class Crawler:
         except (OSError, ValueError, http.client.HTTPException):
             return ("unavailable", None)
         if 200 <= status < 300:
+            # "utf-8-sig" drops the invisible mark (BOM) some editors put at the start of a file. With the
+            # mark left in, the first line ("User-agent: *") would not be recognized and its rules missed.
+            text = body.decode("utf-8-sig", errors="replace")
+            # Python's parser ignores a Crawl-delay with decimals, so round it up (2.5 becomes 3).
+            text = re.sub(r"(?im)^(\s*crawl-delay\s*:\s*)(\d*\.\d+)",
+                          lambda m: m[1] + str(math.ceil(float(m[2]))), text)
             rules = RobotFileParser()
-            rules.parse(body.decode("utf-8", errors="replace").splitlines())
+            rules.parse(text.splitlines())
             return ("found", rules)
         return ("none", None) if 400 <= status < 500 else ("unavailable", None)
 
@@ -321,6 +334,7 @@ class Crawler:
         current = encode_url(url)
         rec["url_encoded"], rec["request_url"] = current != url, current
         chain = []
+        self.sent = []
         try:
             for _ in range(config.MAX_REDIRECTS + 1):
                 if urlsplit(current).scheme not in ("http", "https") or not urlsplit(current).hostname:
@@ -360,6 +374,10 @@ class Crawler:
             return self.done(rec, start, "invalid_url", chain=chain, error=e)
         except (http.client.HTTPException, OSError) as e:
             return self.done(rec, start, "connection_error", chain=chain, error=e)
+        except KeyboardInterrupt:  # Ctrl-C
+            if rec["request_url"] not in self.sent:
+                raise  # the URL itself was not requested yet: leave it for the next session
+            return self.done(rec, start, "interrupted", chain=chain)
 
     def finish(self, rec: dict, start: float, response, url: str, chain: list) -> dict:
         """Read the final answer, decide the outcome and save the file if one came back."""
@@ -453,7 +471,8 @@ def crawl_order(todo: pd.DataFrame) -> pd.DataFrame:
 def run_retrieve() -> None:
     """One supervised retrieval session: request the sampled URLs not yet in retrieval.csv, in turn by
     host, and start no new request after config.SESSION_MINUTES. Ctrl-C stops it at once; every result
-    is already saved, so the next session carries on from there."""
+    is already saved, so the next session carries on from there. The manifest is written and the outputs
+    are checked for the contact address either way."""
     contact = config.CONTACT_EMAIL
     if "@" not in contact:
         raise SystemExit("Set AIRWP_CONTACT_EMAIL (in .env): the crawler does not run without a contact address.")
@@ -475,27 +494,36 @@ def run_retrieve() -> None:
 
     crawler = Crawler(contact, config.cache_dir())
     new_file = not results_file.exists()
-    n = 0
+    n, stopped_by_hand = 0, False
     with open(results_file, "a", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=FIELDS)
         if new_file:
             writer.writeheader()
-        for n, row in enumerate(todo.itertuples(), start=1):
-            if time.monotonic() > stop_at:
-                n -= 1
-                break
-            rec = crawler.fetch(row.url)
-            rec.update(url=row.url, stratum=row.stratum, pilot=False, session=session)
-            writer.writerow(rec)
-            fh.flush()  # each result is saved at once, so a stopped session can be resumed
-            log.info("%s/%s %s %s", n, len(todo), rec["outcome"], row.url[:100])
+        try:
+            for row in todo.itertuples():
+                if time.monotonic() > stop_at:
+                    break
+                rec = crawler.fetch(row.url)
+                rec.update(url=row.url, stratum=row.stratum, pilot=False, session=session)
+                writer.writerow(rec)
+                fh.flush()  # each result is saved at once, so a stopped session can be resumed
+                n += 1
+                log.info("%s/%s %s %s", n, len(todo), rec["outcome"], row.url[:100])
+                if rec["outcome"] == "interrupted":
+                    raise KeyboardInterrupt
+        except KeyboardInterrupt:  # Ctrl-C: stop here, then write the manifest as usual
+            stopped_by_hand = True
+            log.info("Stopped by hand (Ctrl-C)")
 
     results = pd.read_csv(results_file)
     manifest_file = out / "retrieval_manifest.json"
-    sessions = json.loads(manifest_file.read_text()).get("sessions", []) if manifest_file.exists() else []
+    previous = json.loads(manifest_file.read_text()) if manifest_file.exists() else {}
+    sessions = previous.get("sessions", [])
+    # The pilot wrote the first manifest, in an older form: keep it whole under "pilot".
+    pilot = previous if previous.get("run") == "pilot" else previous.get("pilot")
     sessions.append({"session": session, "finished_utc": pd.Timestamp.now("UTC").isoformat(timespec="seconds"),
                      "code_version": config.code_version(), "crawler_version": config.CRAWLER_VERSION,
-                     "urls_requested": n, "crawl_delays": {h: d for h, d in crawler.delay.items()}})
+                     "stopped_by_hand": stopped_by_hand, "urls_requested": n, "crawl_delays": {h: d for h, d in crawler.delay.items()}})
     with open(manifest_file, "w") as fh:
         json.dump({
             "user_agent": config.user_agent("<contact>"),
@@ -506,6 +534,7 @@ def run_retrieve() -> None:
             "sessions": sessions,
             "outcomes_all_sessions": results["outcome"].value_counts().to_dict(),
             "outcome_meanings": OUTCOMES,
+            "pilot": pilot,
         }, fh, indent=1, default=int)
     check_no_contact(out, contact)
     left = len(todo) - n

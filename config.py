@@ -119,7 +119,7 @@ ORG_TYPE = {
 # address, never this project's by mistake. The crawler stops if it is not set.
 CONTACT_EMAIL = os.environ.get("AIRWP_CONTACT_EMAIL", "")
 CRAWLER_NAME = "iati-ai-readiness"  # the name to use in robots.txt rules
-CRAWLER_VERSION = "0.2"  # 0.1 for the pilot; 0.2 after the pilot fixes
+CRAWLER_VERSION = "0.3"  # 0.1 for the pilot; 0.2 after the pilot fixes; 0.3 after the checks before session 1
 INFO_PAGE = "https://github.com/iatireport/iati-ai-readiness/blob/master/CRAWLER.md"
 
 

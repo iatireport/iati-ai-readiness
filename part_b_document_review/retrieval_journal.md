@@ -88,3 +88,17 @@ The author asked that the pilot's lessons on social media links be recorded. One
 Counted across all unique web addresses of activity links in the copy of 30 October 2026 (no web access): Facebook 9 URLs (6 publishers), YouTube 91 (14), LinkedIn 7, Flickr 13, X/Twitter 2, Vimeo 1; Google Drive or Docs 1,691 (61 publishers), SharePoint or OneDrive 1,243 (28), Dropbox 47, Issuu 16. The sample of 2,047 URLs includes 115 of them.
 
 *For the findings:* a document link is sometimes a social media post, a video, a shared folder or a viewer, not a document. These links fail AI readiness for two reasons at once: the platforms close themselves to automated access, and what they hold is not text. File-sharing links (Drive, SharePoint, Dropbox) are far more common than social media and depend on sharing settings that can change. IATI guidance could say that a `document-link` should point to the document itself, in an open format, on a host that allows automated access.
+
+### 16 December 2026, Assistant: checks before the first session, crawler 0.3
+
+Before asking for approval of the first retrieval session, the assistant checked the crawler again, on this computer only. No publisher site was contacted; one request went to GitHub to compare commit numbers. All existing tests passed, but further checks found faults in the assistant's own code:
+
+- **A `robots.txt` block could be missed.** Some editors put an invisible mark (a byte order mark) at the start of a file. The crawler then did not recognize the first line, and a test site closed to all crawlers was still requested. The pilot ran with this fault. Its `robots.txt` files were not kept, so whether any pilot site was affected cannot be checked.
+- **A crawl delay with decimals was ignored**, so the crawler would have waited 2 seconds instead of the time asked.
+- **Stopping with Ctrl-C was not clean.** The URL in progress was not recorded and would have been requested a second time, and the session's manifest entry and the check for the contact address were skipped.
+- **The first session would have overwritten the pilot's manifest.**
+- **The information page was not exact.** `CRAWLER.md` promised one `robots.txt` request per site; the crawler reads it again in each session, and separately for `http` and `https`. The text was corrected, because reading the file again means that new rules are followed.
+
+The author asked for these to be fixed before any session. Each crawler fix has a local test. Crawler version 0.3.
+
+*For the findings:* a crawler can break a rule it was written to follow, with all its tests passing and no sign in its results. Respect for `robots.txt` has to be tested with irregular files, and what is promised to website administrators has to be compared with what the code does.

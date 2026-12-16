@@ -10,8 +10,8 @@ The crawler checks whether those linked documents can be retrieved and read by a
 
 ## What it does
 
-- Requests a sample of about 2,000 document addresses, drawn from all IATI publishers, **each once**, and **at most 10 addresses on any one site**, plus one request for its `robots.txt`.
-- Sends **one request at a time**, with at least **2 seconds** between requests to the same site, or longer if your `robots.txt` sets a `Crawl-delay`. If a site answers that it is busy, the crawler waits as asked and tries once more.
+- Requests a sample of about 2,000 document addresses, drawn from all IATI publishers, **each once**, and **at most 10 addresses on any one site**, plus its `robots.txt`, which is read again in each session so that new rules are followed (and separately for `http` and `https` addresses).
+- Sends **one request at a time**, with at least **2 seconds** between requests to the same site, or longer if your `robots.txt` sets a `Crawl-delay` (rounded up to whole seconds). If a site answers that it is busy, the crawler waits as asked and tries once more.
 - Follows **`robots.txt`**. To exclude this crawler only, add:
 
   ```

@@ -38,6 +38,9 @@ def test_sample_rules():
 # No request leaves the computer.
 # =============================================================================
 import http.server  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import signal  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
 
@@ -46,6 +49,8 @@ import pytest  # noqa: E402
 PDF = b"%PDF-1.4 test document"
 SEEN = []  # (time, path, user agent, From) of every request the test server receives
 BUSY = {"count": 0}
+ROBOTS = b"User-agent: *\nDisallow: /private/\n"
+SITE = {"robots": ROBOTS}  # what the test server sends as robots.txt
 
 
 class FakeSite(http.server.BaseHTTPRequestHandler):
@@ -54,7 +59,7 @@ class FakeSite(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         SEEN.append((time.monotonic(), self.path, self.headers.get("User-Agent"), self.headers.get("From")))
         routes = {
-            "/robots.txt": (200, "text/plain", b"User-agent: *\nDisallow: /private/\n"),
+            "/robots.txt": (200, "text/plain", SITE["robots"]),
             "/doc.pdf": (200, "application/pdf", PDF),
             "/my%20report.pdf": (200, "application/pdf", PDF),
             "/missing": (404, "text/html", b"<html>not here</html>"),
@@ -80,6 +85,9 @@ class FakeSite(http.server.BaseHTTPRequestHandler):
             if BUSY["count"] == 1:
                 return self.reply(429, "text/plain", b"slow down", retry_after="1")
             return self.reply(200, "application/pdf", PDF)
+        if self.path == "/ctrl-c":  # as if the author pressed Ctrl-C while this page was loading
+            os.kill(os.getpid(), signal.SIGINT)
+            time.sleep(0.5)
         if self.path == "/slow":
             time.sleep(2)
         self.reply(*routes.get(path, (404, "text/html", b"")))
@@ -110,6 +118,7 @@ def site(tmp_path, monkeypatch):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     SEEN.clear()
     BUSY["count"] = 0
+    SITE["robots"] = ROBOTS
     yield f"http://127.0.0.1:{server.server_port}", b1.Crawler("test@example.org", tmp_path)
     server.shutdown()
 
@@ -150,3 +159,42 @@ def test_excluded_host_is_never_requested(site, monkeypatch):
     monkeypatch.setattr(config, "EXCLUDED_HOSTS", {"127.0.0.1"})
     assert crawler.fetch(base + "/doc.pdf")["outcome"] == "excluded_on_request"
     assert SEEN == []
+
+
+def test_robots_txt_with_invisible_mark_is_obeyed(site):
+    base, crawler = site
+    SITE["robots"] = b"\xef\xbb\xbfUser-agent: *\nDisallow: /\n"  # a byte order mark before the first line
+    assert crawler.fetch(base + "/doc.pdf")["outcome"] == "blocked_by_robots"
+    assert [path for _, path, _, _ in SEEN] == ["/robots.txt"]
+
+
+@pytest.mark.parametrize("asked, used", [("3", 3), ("2.5", 3), ("10.0", 10)])
+def test_crawl_delay_with_decimals_is_followed(site, asked, used):
+    base, crawler = site
+    SITE["robots"] = f"User-agent: *\r\nCrawl-delay: {asked}\r\n".encode()
+    assert crawler.not_allowed(base + "/doc.pdf") == ("found", None)
+    assert crawler.delay["127.0.0.1"] == used
+
+
+def test_ctrl_c_ends_a_session_cleanly(site, tmp_path, monkeypatch):
+    base, _ = site
+    out = tmp_path / "part_b"
+    out.mkdir()
+    monkeypatch.setattr(config, "output_dir", lambda part: out)
+    monkeypatch.setattr(config, "cache_dir", lambda: tmp_path / "cache")
+    monkeypatch.setattr(config, "CONTACT_EMAIL", "test@example.org")
+    pd.DataFrame({"url": [base + p for p in ["/doc.pdf", "/ctrl-c", "/missing"]], "host": "127.0.0.1",
+                  "stratum": "Other", "order_in_stratum": [1, 2, 3]}).to_csv(out / "sample.csv", index=False)
+    (out / "retrieval_manifest.json").write_text('{"run": "pilot", "code_version": "abc"}')
+
+    def outcomes():
+        return pd.read_csv(out / "retrieval.csv")["outcome"].tolist()
+
+    b1.run_retrieve()  # stopped by Ctrl-C while the second URL is loading
+    assert outcomes() == ["retrieved", "interrupted"]
+    b1.run_retrieve()  # the next session carries on with the third URL only
+    assert outcomes() == ["retrieved", "interrupted", "not_found"]
+    assert [path for _, path, _, _ in SEEN].count("/ctrl-c") == 1
+    manifest = json.loads((out / "retrieval_manifest.json").read_text())
+    assert [(s["stopped_by_hand"], s["urls_requested"]) for s in manifest["sessions"]] == [(True, 2), (False, 1)]
+    assert manifest["pilot"] == {"run": "pilot", "code_version": "abc"}  # kept through both sessions

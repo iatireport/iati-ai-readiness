@@ -87,7 +87,7 @@ Retrieval requests publisher websites and is run only with the author's approval
 .venv/bin/python part_b_document_review/b1_sample_retrieve.py retrieve
 ```
 
-Each run is one session of at most 30 minutes (`SESSION_MINUTES` in `config.py`); run it again to continue. Ctrl-C stops it at once without losing results.
+Each run is one session of at most 30 minutes (`SESSION_MINUTES` in `config.py`); run it again to continue. Ctrl-C stops it at once without losing results; a URL that was being requested at that moment is recorded as `interrupted` and is not requested again.
 
 **Results page**, after Part A:
 
