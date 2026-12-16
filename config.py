@@ -135,9 +135,9 @@ STRATA = {
     "Multilateral": "Multilateral",
     "International NGO": "International NGO",
     "Other public sector": "Other public sector",
-    "National NGO": "Southern NGOs",
-    "Regional NGO": "Southern NGOs",
-    "Partner country based NGO": "Southern NGOs",
+    "National NGO": "National and regional NGOs",
+    "Regional NGO": "National and regional NGOs",
+    "Partner country based NGO": "National and regional NGOs",
     "Foundation": "Foundation",
     "Academic, training and research": "Academic, training and research",
     "Private sector": "Private sector",
@@ -167,3 +167,20 @@ MAX_WAIT_SECONDS = 300  # longest wait when a site asks us to come back later (H
 MAX_CRAWL_DELAY = 60  # a robots.txt Crawl-delay up to this is followed; a longer one means the site is skipped
 # Hosts that asked to be left out: never requested. Each one is dated in METHODS.md.
 EXCLUDED_HOSTS: set[str] = set()
+
+
+# =============================================================================
+# Part B settings: reading the documents (decisions in METHODS.md)
+# =============================================================================
+MIN_TEXT_CHARS = 200  # fewer characters than this in the whole document: text is "not extractable"
+MIN_PAGE_CHARS = 50  # a PDF page with fewer characters than this has no usable text
+SCANNED_SHARE = 0.5  # a PDF has no usable text if this is true of more than this share of its pages
+SCAN_IMAGE_SHARE = 0.8  # a page without text is a scan if one image covers at least this share of it
+MIN_TITLE_CHARS = 15  # shorter activity titles are too general to show that a text is about the activity
+MIN_TITLE_CHARS_CJK = 8  # the same for Chinese, Japanese and Korean, which need fewer characters
+NEAR_TITLE_WORDS = 4  # looser title measure: at least this many words of the title in a row ...
+NEAR_TITLE_SHARE = 0.75  # ... and at least this share of the title
+MIN_NUMBER_DIGITS = 5  # a project number needs this many digits, so that a year does not count as one
+READ_SECONDS = 180  # give up on a file that takes longer than this to read
+MAX_UNPACKED_BYTES = 300 * 1024 * 1024  # do not unpack an Office file that is larger than this inside
+TRIAL_FILES = 50

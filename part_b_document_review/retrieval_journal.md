@@ -2,6 +2,8 @@
 
 A dated record of what happens when this project accesses the web: approvals, requests, blocks, messages from website administrators, opt-outs and anything unexpected. It is written by the author and by the AI coding assistant (Claude Code) as things happen, and it is part of the findings on responsible AI-assisted retrieval (see [`RESPONSIBLE_RETRIEVAL.md`](RESPONSIBLE_RETRIEVAL.md)).
 
+From Phase 5 on (reading the retrieved documents), it also records the analysis: decisions, trials, and labels that turned out to be wrong. That work uses only files already on the author's computer and makes no request to any publisher website.
+
 Rules for entries:
 
 - Say who wrote the entry: **Author** or **Assistant**.
@@ -293,3 +295,98 @@ What to keep in mind when these figures are used:
 - 41 of the sampled URLs belong to the pilot, whose log-in and bot-check labels (5 URLs) are partly unreliable.
 
 *For the findings:* of the document links sampled, about half returned something, and fewer than one in five returned a document file.
+
+### 16 December 2026, Assistant: first look at the retrieved files, before the plan for Phase 5
+
+Before proposing how to read the documents, the assistant measured the 1,032 retrieved files of the sample with short throwaway scripts and the PDF reader built into the author's computer. No publisher website was contacted and no text was kept. The package index for Python (pypi.org) was asked for versions and licenses of possible packages. These are first counts and can change in the full run:
+
+- **Pages without content.** 112 of 631 web pages hold 200 characters of text or fewer, mostly web applications and file viewers.
+- **Not what was declared.** 110 of 440 links declared as PDF returned a web page.
+- **Nobody writes the IATI identifier in the document.** None of the 827 web pages and PDF files with enough text contains the full identifier of an activity that links to it. The assistant did not trust a count of zero and checked it in a second way, in the source of the web pages: one case, in a file name. *(This count was wrong: see the correction in the entry on the full run.)*
+- **A wrong language code.** 15 links declare `kr`, the code for Kanuri, where Korean (`ko`) is probably meant.
+
+*For the findings:* the link between a document and its activity exists only in the IATI data. A document that is separated from its record usually cannot be traced back by its identifier.
+
+### 16 December 2026, Author: plan for Phase 5 approved
+
+The author approved the plan for reading the documents: what counts as a document, the thresholds, no OCR, what counts as mentioning the activity, how language is detected, and two new Python packages (`pypdfium2` and `py3langid`). The rules are in `METHODS.md`. The author asked for the analysis to be recorded in this journal too.
+
+*For the findings:* practice 12 applies to the analysis as well as to the retrieval.
+
+### 16 December 2026, Assistant: trial of the reading script on 50 files
+
+Wrote `b2_read.py` and tried it on 50 files, spread over the nine strata and the types of file. Each file is read in a separate process with a time limit, because the files come from many websites and are untrusted. The assistant compared the labels of all 50 with the beginning and middle of the extracted text, and looked at page images where a label was unclear. The 8 images and videos were checked by type only. The trial held no scanned PDF, so the rule for scans was checked on all 335 PDF files of the sample. No web access.
+
+What was wrong in the first version, and was corrected:
+
+- **"Scanned" was not always a scan.** 25 PDF files have no usable text on most pages. The page images showed that 3 of them are ordinary digital documents whose letters are stored as shapes or pictures. They look normal to a reader and are empty to a machine. They now have their own label.
+- **A viewer's text was taken for the document's.** A document on Issuu returned over 3,000 characters, all of them about Issuu. Pages of known viewers and video sites no longer count as readable documents.
+- **An ampersand hid a title.** "Water & Sanitation" and "Water and Sanitation" are now treated as the same.
+- **"Open license" was too generous.** One site uses a Creative Commons license that does not allow commercial use. The label now says "open or Creative Commons license".
+
+What remains, and has to be kept in mind:
+
+- **The rule for titles is strict.** At least three trial documents are clearly about their activity but do not repeat its title word for word, for example because the title in IATI starts with the name of the country. The share of documents that mention their activity is therefore a lower bound.
+- **It can also be wrong the other way.** One web page counts as mentioning an activity only because the activity's title, a general term, appears in the site's menu. Files and web pages should be reported separately.
+- **The copyright notice on a web page is the website's**, usually in its footer, and says little about the documents.
+
+All 13 pages already known to be false successes (errors, gambling pages, placeholders) are flagged by the new rules. Flagged pages are confirmed by a person before they are counted.
+
+*For the findings:* a document can look perfect on screen and hold no text for a machine, without being a scan. Automated labels were wrong again, and only opening the files showed it.
+
+### 16 December 2026, Author: looser title measure and full run approved
+
+The author approved a second, looser measure of whether a text mentions its activity (most of the title, in a row), reported next to the strict one, and the run of the reading script on all 1,032 files.
+
+*For the findings:* practice 12.
+
+### 16 December 2026, Assistant: full run of the reading script (1,032 files)
+
+Read all files in under seven minutes, with no web access. No file made the reader crash or run out of time. The assistant then checked samples of the labels against the texts: every language mismatch, every full identifier found, every license and copyright label on a document file, and random samples of the others. The trial on 50 files had not shown most of these faults.
+
+**Corrections of the assistant's own work**
+
+- **The zero was wrong.** The assistant had reported that no web page or PDF file contains the full identifier of its activity. One PDF does. The first count missed it because the identifier holds an underscore, and the second check looked only at web pages, so it could not have found the error. With Word files, which the first count did not cover, the number is 5 of 836 texts: 4 reviews from one government department and 1 report from an NGO.
+- **Photo credits were taken for copyright notices.** Half of the copyright labels checked on document files were credits of photographs or maps.
+- **Naming a license is not granting one.** 3 of 12 documents labelled as openly licensed only cite another work's license or mention Creative Commons.
+- **A refusal was read as permission.** Both documents labelled as allowing reuse in fact forbid it without permission ("No part of this report may be reproduced...").
+- **A range of years was taken for a project number** in one document.
+- **Language codes were cut to two letters**, which turned "no language found" and Nigerian Pidgin into codes that do not exist.
+
+All were corrected and the labels made again from the same texts.
+
+**What the files show**
+
+- **The title rule is a lower bound.** Of 22 document files without any mention that were checked, at least 9 are plainly about their activity under a slightly different name ("DRC" for "Democratic Republic of Congo", "Seventh" for "7th").
+- **The looser measure adds real cases, and some false ones.** Of 14 document files it added, 13 were right; on web pages it also matches other years of the same index and general phrases.
+- **Pages that are the same whatever was asked for.** 50 web pages hold exactly the same text as another sampled address: search forms, and applications that show the project only after running JavaScript. They hold enough characters to pass as readable.
+- **Text that is there but cannot be read.** Two scanned PDF files carry a text layer made of random characters.
+- **Two more bot checks had counted as retrieved**, on a web archive that says it protects itself from AI crawlers, and one on a video site.
+
+*For the findings:* a trial on 50 files was too small to find rules that fail on rare cases. A label is reliable only for the groups in which it was checked. An assistant's check of its own result can repeat the blind spot of the first attempt.
+
+### 16 December 2026, Author: false successes confirmed, two rules added
+
+The author confirmed 17 flagged pages as false successes: 5 messages that the file does not exist, 4 gambling pages, 3 bot checks, 2 error pages and 3 domain or placeholder pages. Three flagged pages were not counted as false: two genuine tender notices of the United Nations and one web application that fails for lack of text. The author also decided that two kinds of text do not count as readable: pages that show the same text whatever address was asked for (46), and scanned PDF files with a hidden text of random characters (2).
+
+*For the findings:* the decision on what counts as a failure stays with a person. The rules only suggest.
+
+### 16 December 2026, Assistant: final labels, Phase 5 complete
+
+Made the final labels from the text already extracted. Of the 1,032 retrieved URLs of the sample:
+
+| Result | URLs | Share |
+|---|---|---|
+| Level 1: the intended file came back | 906 | 87.8% |
+| Level 2: its text can be extracted | 785 | 76.1% |
+| Both | 719 | 69.7% |
+
+The strict measure finds a mention of the activity in 107 of 338 document files and 78 of 443 web pages; the looser one in 149 and 101. The declared language differs from the detected one in 28 of 266 document files and 38 of 345 web pages that could be compared. Possible email addresses or telephone numbers appear in 96 document files and 172 web pages; only the counts were kept.
+
+*For the findings:* of the 2,006 sampled URLs with an outcome, 719 (35.8%) gave the intended content in a form a machine can read.
+
+### 16 December 2026, Author and Assistant: a group with a misleading name
+
+The author asked what a "Southern NGO" is. The name had been given to the group of national, regional and partner-country NGOs when the sample was designed, and nobody had checked it since. About half of the group's sampled URLs (174 of 335) come from publishers based in donor countries, such as Belgium and the Netherlands. The author decided to rename the group "National and regional NGOs". The sample and the results did not change (see `METHODS.md`).
+
+*For the findings:* a label that sounds familiar can carry a claim that the data do not support. Here it would have presented Belgian and Dutch organizations as organizations of the Global South. A simple question from the author found it; no test could have.

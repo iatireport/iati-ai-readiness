@@ -24,7 +24,7 @@ Part B is also a test of responsible AI-assisted retrieval: how the documents ca
 | Folder or file | Content |
 |---|---|
 | `part_a_metadata/a1_extract.py` | Part A: document links, unique URLs, activities and the Part A measures |
-| `part_b_document_review/` | Part B (in progress): `b1_sample_retrieve.py` (sample and crawler), responsible retrieval practices and the retrieval journal |
+| `part_b_document_review/` | Part B (in progress): `b1_sample_retrieve.py` (sample and crawler), `b2_read.py` (reads the retrieved files), `false_successes.csv` (pages confirmed by hand as errors, advertisements or placeholders), responsible retrieval practices and the retrieval journal |
 | `CRAWLER.md` | Information for website administrators about the crawler |
 | `config.py` | Paths and the few method settings, each with a comment |
 | `reference/` | IATI codelists and 2025 exchange rates, with their sources (`reference/README.md`) |
@@ -43,7 +43,7 @@ The repository holds the code and the documentation, not the data. The IATI bulk
 
 ## Requirements
 
-- **Python 3.15** (the version used and tested), with the packages in `requirements.txt`: pandas, pyarrow, lxml, pytest and their dependencies.
+- **Python 3.15** (the version used and tested), with the packages in `requirements.txt`: pandas, pyarrow, lxml, pypdfium2 (text of PDF files), py3langid (language detection), pytest and their dependencies.
 - **R (only for the results page):** R 4.3 or later and [Quarto](https://quarto.org/). R packages: tidyverse, arrow, jsonlite, knitr, DT, scales.
 
 ## Setup
@@ -88,6 +88,12 @@ Retrieval requests publisher websites and is run only with the author's approval
 ```
 
 Each run is one session of at most 30 minutes (`SESSION_MINUTES` in `config.py`); run it again to continue. Ctrl-C stops it at once without losing results; a URL that was being requested at that moment is recorded as `interrupted` and is not requested again.
+
+Reading the retrieved files makes no web requests. `trial` reads about 50 files, `all` reads every one (about 7 minutes), and `labels` makes the labels again from the text already extracted:
+
+```bash
+.venv/bin/python part_b_document_review/b2_read.py all
+```
 
 **Results page**, after Part A:
 
