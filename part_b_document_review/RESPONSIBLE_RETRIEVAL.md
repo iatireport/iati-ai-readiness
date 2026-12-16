@@ -78,6 +78,8 @@ What this exercise has shown about using AI tools to retrieve IATI documents res
 19. **The crawler's own network can distort the results.** A security filter on the local network blocked one site, and the crawler recorded it as a refusal by the publisher. Refusals have to be checked for their source before a publisher is described as closed (session 2, 16 December 2026).
 20. **A success code can come with nothing.** Eight sites answered "accepted" with an empty page, and one "PDF" was a short error message. Success has to be judged from the content, not the code (session 2, 16 December 2026).
 21. **A site that refuses once usually refuses again.** 15 of 17 sites refused a second, different URL. Asking a closed site for more documents adds load and little information (session 2, 16 December 2026).
+22. **A crawler has to know when the fault is its own.** When the computer lost its internet connection, the crawler recorded about 1,000 links as dead in under three minutes. A tool that judges other organizations' links must first check its own connection; the crawler now does (session 3, 16 December 2026).
+23. **Abandoned addresses are taken over.** Three published addresses now show gambling pages. Anyone, or any AI tool, that follows the link from open IATI data arrives there (sessions 1 and 3, 16 December 2026).
 
 ## Points for an IATI policy on AI and automated access
 

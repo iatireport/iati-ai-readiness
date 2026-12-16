@@ -26,7 +26,8 @@ are left; the next session is started by hand. It writes:
 
 Each URL is requested once. A session that stops can be started again: URLs already in
 retrieval.csv are skipped. Ctrl-C ends a session at once and still writes the manifest; a URL whose
-request was already sent is recorded as "interrupted" and is not requested again. The rules (robots.txt, waits, redirects, what counts as a
+request was already sent is recorded as "interrupted" and is not requested again. A session also ends
+by itself, in the same way, when this computer loses its internet connection. The rules (robots.txt, waits, redirects, what counts as a
 login page or a bot challenge) are described above each function below.
 
 How the sample is drawn (decisions in METHODS.md):
@@ -52,6 +53,7 @@ import json
 import logging
 import math
 import re
+import socket
 import ssl
 import sys
 import time
@@ -175,7 +177,7 @@ OUTCOMES = {
     "excluded_on_request": "the host asked to be left out (config.EXCLUDED_HOSTS); not requested",
     "blocked_by_local_network": "a security filter on the network the crawler runs from blocked the site; not the site's answer",
     "site_refused_twice": "the site had already refused config.MAX_REFUSALS other URLs; not requested",
-    "interrupted": "the session was stopped with Ctrl-C after this URL was requested; not requested again",
+    "interrupted": "the session was stopped (Ctrl-C or lost connection) after this URL was requested; not requested again",
 }
 FIELDS = ["url", "stratum", "pilot", "session", "url_encoded", "request_url", "robots", "crawl_delay", "outcome",
           "http_status", "final_url", "n_redirects", "redirects", "content_type", "sniffed_type", "bytes", "sha256",
@@ -514,6 +516,28 @@ def refusing_site(rec) -> str | None:
     return site_of(str(rec["final_url"]))
 
 
+def online() -> bool:
+    """Whether this computer can reach the internet (a connection to config.CONNECTION_CHECK, nothing sent)."""
+    try:
+        socket.create_connection(config.CONNECTION_CHECK, timeout=10).close()
+        return True
+    except OSError:
+        return False
+
+
+def could_not_reach(rec: dict) -> bool:
+    """The site did not answer at all, which may be the fault of our own connection."""
+    return rec["outcome"] in ("connection_error", "timeout") or (
+        rec["outcome"] == "robots_unavailable" and "robots.txt: HTTP" not in str(rec["error"]))
+
+
+def was_sent(rec: dict) -> bool:
+    """Whether the request for the published address was sent. Python reports a failure to connect (no such
+    name, no connection) as URLError; any other error, or a redirect, means that the site was contacted."""
+    return rec["n_redirects"] > 0 or (
+        rec["outcome"] != "robots_unavailable" and not str(rec["error"]).startswith("URLError"))
+
+
 def run_retrieve() -> None:
     """One supervised retrieval session: request the sampled URLs not yet in retrieval.csv, in turn by
     host, and start no new request after config.SESSION_MINUTES. Ctrl-C stops it at once; every result
@@ -548,7 +572,7 @@ def run_retrieve() -> None:
     crawler = Crawler(contact, config.cache_dir())
     crawler.refusals = pd.Series(refused, dtype=object).value_counts().to_dict()
     new_file = not results_file.exists()
-    n, skipped, stopped_by_hand = 0, 0, False
+    n, skipped, stopped_by_hand, lost_connection = 0, 0, False, False
     with open(results_file, "a", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=FIELDS)
         if new_file:
@@ -558,6 +582,13 @@ def run_retrieve() -> None:
                 if time.monotonic() > stop_at:
                     break
                 rec = crawler.fetch(row.url)
+                # A failure may be our own: if the connection is lost, end the session and do not blame the site.
+                if could_not_reach(rec) and crawler.sent and not online():
+                    lost_connection = True
+                    log.info("This computer has lost its internet connection: the session ends here")
+                    if not was_sent(rec):
+                        break  # nothing reached the site: leave the URL for the next session
+                    rec["outcome"] = "interrupted"
                 rec.update(url=row.url, stratum=row.stratum, pilot=False, session=session)
                 writer.writerow(rec)
                 fh.flush()  # each result is saved at once, so a stopped session can be resumed
@@ -566,6 +597,8 @@ def run_retrieve() -> None:
                 if site := refusing_site(rec):
                     crawler.refusals[site] = crawler.refusals.get(site, 0) + 1
                 log.info("%s/%s %s %s", n, len(todo), rec["outcome"], row.url[:100])
+                if lost_connection:
+                    break
                 if rec["outcome"] == "interrupted":
                     raise KeyboardInterrupt
         except KeyboardInterrupt:  # Ctrl-C: stop here, then write the manifest as usual
@@ -580,7 +613,8 @@ def run_retrieve() -> None:
     pilot = previous if previous.get("run") == "pilot" else previous.get("pilot")
     sessions.append({"session": session, "finished_utc": pd.Timestamp.now("UTC").isoformat(timespec="seconds"),
                      "code_version": config.code_version(), "crawler_version": config.CRAWLER_VERSION,
-                     "stopped_by_hand": stopped_by_hand, "urls_requested": n - skipped,
+                     "stopped_by_hand": stopped_by_hand, "lost_connection": lost_connection,
+                     "urls_requested": n - skipped,
                      "not_requested_site_refused_twice": skipped, "crawl_delays": {h: d for h, d in crawler.delay.items()}})
     with open(manifest_file, "w") as fh:
         json.dump({

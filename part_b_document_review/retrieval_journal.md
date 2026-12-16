@@ -173,3 +173,33 @@ The author approved three changes, made and tested on this computer only, and th
 While preparing the last change, the assistant found that a refusal does not always come from the site that was published: one project address now leads to a company that sells domain names, and one shared address service leads to many publishers. Refusals are therefore counted for the site that gave them.
 
 *For the findings:* leaving closed sites alone costs some information, and the results have to say which URLs were not tested for that reason.
+
+### 16 December 2026, Author: session 3 approved
+
+The author approved retrieval session 3 (one session only) after crawler version 0.5 and the corrected `CRAWLER.md` were on GitHub, on the condition that the project mailbox had been checked and held no opt-out request.
+
+*For the findings:* practice 12.
+
+### 16 December 2026, Assistant: session 3, cut short by a lost connection
+
+The author ran the session in their own terminal from 18:22 UTC, with crawler version 0.5. It worked normally for 26 minutes and 243 URLs. At 18:48 UTC the computer's internet connection was lost. The crawler did not notice. It went through all 1,131 URLs that were left in under three minutes, recorded 993 of them as failures of the sites (the other 138 were skipped under rules already known), and reported "0 left". None of these requests left the computer: no site name could be looked up, and there is no answer, redirect or file after that moment. No site received any extra load.
+
+The assistant had told the author which outcomes to watch for and stop at, but not a run of connection failures.
+
+The first 243 URLs (243 sites, 59 of them not contacted before) are sound: 120 retrieved, 44 not found, 24 blocked by `robots.txt`, 18 `robots.txt` unavailable, 14 not requested because the site had refused twice, 11 bot checks, 8 forbidden, 2 log-in required, 1 crawl delay too long, 1 too many requests. Checked afterwards with no web access:
+
+- **The empty answers are hidden bot checks.** Six of the sites that sent empty pages in session 2 were asked for another URL. They did the same, and the crawler now recognizes the header that says it is a bot check. They are sites of the United Nations and humanitarian information services.
+- **Two more addresses now show gambling pages.** With the one found in session 1, that makes three. All count as "retrieved".
+- **A placeholder was published as a document.** One link points to `example.org`, an address reserved for examples.
+- **The rule on two refusals works.** In 3 of the 14 cases the published address forwards to a site that had refused twice. The published address was requested once, and the crawler stopped before the closed site.
+
+*For the findings:* a crawler can report its own failure as the failure of hundreds of publishers. Left unchecked, this session would have shown about 1,000 working links as dead.
+
+### 16 December 2026, Author and Assistant: changes after session 3, crawler 0.6
+
+The author approved two changes, made and tested on this computer only:
+
+- **The 1,131 rows recorded after the connection was lost were removed**, with a copy kept. The URLs return to the list of those still to request.
+- **The crawler checks its own connection.** When a site cannot be reached, the crawler connects to github.com, which is not a publisher site and already hosts the project's information page. If that fails too, the session ends and the site is not blamed.
+
+*For the findings:* removing results needs a stated rule, a copy of what was removed, and a reason that does not depend on what the results say.

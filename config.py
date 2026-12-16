@@ -119,7 +119,7 @@ ORG_TYPE = {
 # address, never this project's by mistake. The crawler stops if it is not set.
 CONTACT_EMAIL = os.environ.get("AIRWP_CONTACT_EMAIL", "")
 CRAWLER_NAME = "iati-ai-readiness"  # the name to use in robots.txt rules
-CRAWLER_VERSION = "0.5"  # 0.1 for the pilot; 0.2 after the pilot fixes; 0.3 for session 1; 0.4 for session 2; 0.5 after session 2
+CRAWLER_VERSION = "0.6"  # 0.1 for the pilot; 0.2 after the pilot fixes; 0.3 for session 1; 0.4 for session 2; 0.5 for session 3; 0.6 after session 3
 INFO_PAGE = "https://github.com/iatireport/iati-ai-readiness/blob/master/CRAWLER.md"
 
 
@@ -160,6 +160,9 @@ TIMEOUT_SECONDS = 30  # give up if a site does not answer within this time
 DOWNLOAD_SECONDS = 300  # stop any single download after this time
 MAX_BYTES = 50 * 1024 * 1024  # downloads stop above 50 MB
 MAX_REDIRECTS = 10
+# When a site cannot be reached, the crawler checks its own internet connection by connecting here (no page is
+# requested). Not a publisher site; it already hosts the crawler's information page.
+CONNECTION_CHECK = ("github.com", 443)
 MAX_WAIT_SECONDS = 300  # longest wait when a site asks us to come back later (HTTP 429 or 503)
 MAX_CRAWL_DELAY = 60  # a robots.txt Crawl-delay up to this is followed; a longer one means the site is skipped
 # Hosts that asked to be left out: never requested. Each one is dated in METHODS.md.

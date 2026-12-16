@@ -264,3 +264,31 @@ def test_message_of_a_file_store_is_not_a_refusal_by_the_site():
     rec = {"outcome": "forbidden", "final_url": "https://www.a.org/x", "content_type": "application/xml"}
     assert b1.refusing_site(rec) is None
     assert b1.refusing_site({**rec, "content_type": "text/html"}) == "a.org"
+
+
+@pytest.mark.parametrize("connected", [True, False])
+def test_lost_connection_ends_the_session(site, tmp_path, monkeypatch, connected):
+    base, _ = site
+    out = tmp_path / "part_b"
+    out.mkdir()
+    monkeypatch.setattr(config, "output_dir", lambda part: out)
+    monkeypatch.setattr(config, "cache_dir", lambda: tmp_path / "cache")
+    monkeypatch.setattr(config, "CONTACT_EMAIL", "test@example.org")
+    monkeypatch.setattr(b1, "online", lambda: connected)  # so that the test itself contacts no one
+    dead = "http://127.0.0.1:1/doc.pdf"  # nothing listens on port 1 of this computer
+    pd.DataFrame({"url": [base + "/doc.pdf", dead, base + "/missing"], "host": "127.0.0.1", "stratum": "Other",
+                  "order_in_stratum": [1, 2, 3]}).to_csv(out / "sample.csv", index=False)
+    b1.run_retrieve()
+    got = pd.read_csv(out / "retrieval.csv")["outcome"].tolist()
+    # Connected: the failure is the site's. Not connected: nothing is recorded for it and the session ends
+    assert got == (["retrieved", "robots_unavailable", "not_found"] if connected else ["retrieved"])
+    assert json.loads((out / "retrieval_manifest.json").read_text())["sessions"][-1]["lost_connection"] is not connected
+
+
+def test_url_already_sent_when_the_connection_is_lost_is_not_sent_again():
+    rec = {"outcome": "connection_error", "n_redirects": 0, "error": "URLError: <urlopen error no such name>"}
+    assert b1.could_not_reach(rec) and not b1.was_sent(rec)
+    assert b1.was_sent({**rec, "n_redirects": 1})  # the published address had already answered with a redirect
+    assert b1.was_sent({**rec, "error": "ConnectionResetError: reset by peer"})
+    assert not b1.was_sent({**rec, "outcome": "robots_unavailable", "error": "robots.txt: TimeoutError: timed out"})
+    assert not b1.could_not_reach({**rec, "outcome": "robots_unavailable", "error": "robots.txt: HTTP 500"})
