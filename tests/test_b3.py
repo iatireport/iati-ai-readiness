@@ -27,6 +27,7 @@ def test_record_text():
 
 
 def test_draw(monkeypatch):
+    monkeypatch.setattr(b3.config, "REVIEW_PER_STRATUM", 15)
     d = pd.DataFrame({"url": [f"u{i}" for i in range(60)], "stratum": ["A"] * 40 + ["B"] * 20, "type": "pdf",
                       "level1": True, "level2": True, "n_emails": 0.0, "n_phones": 0.0})
     d.loc[0, "type"], d.loc[1, "n_emails"], d.loc[2, "n_phones"], d.loc[3, "level2"] = "html", 1, None, False
@@ -38,6 +39,13 @@ def test_draw(monkeypatch):
     monkeypatch.setattr(b3.config, "REVIEW_PER_STRATUM", 18)
     larger = b3.draw(d)
     assert len(larger) == 36 and larger[: len(y)].equals(y)  # a larger sample keeps the numbers already given
+
+
+def test_was_cut(tmp_path):
+    (tmp_path / "a.txt").write_text(b3.cut("word " * 100, 100, "Text of the document"))
+    assert b3.was_cut(str(tmp_path / "a.txt"), "Text of the document")
+    assert not b3.was_cut(str(tmp_path / "a.txt"), "IATI record of one activity")
+    assert b3.was_cut(str(tmp_path / "gone.txt"), "Text of the document") is None
 
 
 def helper_record(path: Path, files: list[str]) -> Path:

@@ -448,3 +448,17 @@ Five made-up documents were reviewed, one of them twice. No text from a publishe
 `CRAWLER.md` now says which AI provider processes the text, under what terms, how long it keeps it, and that text already sent cannot be recalled after an opt-out. The places that still described a review of about 400 documents through a paid API were corrected.
 
 *For the findings:* practices 3, 9 and 13.
+
+### 16 December 2026, Author and Assistant: trial on five real documents, sample raised to 127
+
+Five real documents from five strata were reviewed in a session of its own. All answers were complete, and each helper opened only the two files it was given. The assistant checked the form of the answers, not whether they are right; a person will check 10 of them. The author then raised the sample from 87 to 127 documents, because the existing plan allows it at no extra cost.
+
+- **A label that could mean two things.** One review reported that cut text limited it, although the document was complete: only its IATI records had been cut. The script now records what was cut.
+
+*For the findings:* a model's own account of its limits has to be checked against what it was given.
+
+### 16 December 2026, Author: the safeguards are part of the result
+
+The author noted that the AI-assisted review could have covered many more documents with less attention to safeguards, and that this matters for IATI and for the use of IATI data with AI from now on. Added as lesson 40 and policy point 15 in `RESPONSIBLE_RETRIEVAL.md`.
+
+*For the findings:* the size of the review reflects the safeguards and the choice to add no cost, not the limits of the technology.

@@ -164,7 +164,7 @@ def prepare_made_up() -> None:
 
 
 def draw(d: pd.DataFrame) -> pd.DataFrame:
-    """Up to 15 documents per stratum, in random order with the fixed seed.
+    """Up to 25 documents per stratum, in random order with the fixed seed.
 
     Only document files (not web pages) that pass Levels 1 and 2 and hold no possible email address or telephone number."""
     ok = d["level1"] & d["level2"] & (d["type"] != "html") & (d["n_emails"] == 0) & (d["n_phones"] == 0)
@@ -254,6 +254,11 @@ def read_helper(path: Path) -> dict | None:
     return review
 
 
+def was_cut(file: str, what: str) -> bool | None:
+    """Whether a text given to the helper was cut, from the note that cut() wrote above it."""
+    return f"[{what}: cut." in Path(file).read_text() if file and Path(file).exists() else None
+
+
 def as_row(r: dict) -> dict:
     """One review as one row of the table."""
     one, two = (parse_answer(r["answers"].get(s, "")) or {} for s in "12")
@@ -263,6 +268,9 @@ def as_row(r: dict) -> dict:
            "answers_valid": one.get("stage") == 1 and two.get("stage") == 2,
            "only_told_files": all(t["tool"] == "Read" and t["file"] == r["told"].get(t["stage"]) for t in r["tools"]),
            "read_both_files": {t["stage"] for t in r["tools"]} == {"1", "2"}}
+    # What was really cut. The model's own label "cut text limits the review" can mean the document or the record.
+    row["document_cut"] = was_cut(r["told"].get("1"), "Text of the document")
+    row["record_cut"] = was_cut(r["told"].get("2"), "IATI record of one activity")
     flat = lambda v: v if v is None or isinstance(v, str) else json.dumps(v, ensure_ascii=False)  # noqa: E731
     for key in ("document_type", "document_languages", "covers", "activity_name", "activity_identifiers", "organizations",
                 "objectives", "results", "dates", "locations", "budget", "evidence"):
@@ -279,13 +287,25 @@ def collect(which: str) -> None:
     folder = config.cache_dir() / "review" / FOLDERS[which]
     reviews = [read_helper(p) for p in SESSIONS.glob("*/subagents/agent-*.jsonl")]
     reviews = [r for r in reviews if r and r["told"].get("1", "").startswith(f"{folder}/")]
-    reviews.sort(key=lambda r: (r["number"], r["started"]))
     out = folder if which == "made-up" else config.output_dir("part_b")
+    if (out / "review_answers.jsonl").exists():  # keep answers whose session records are no longer on the computer
+        old = map(json.loads, (out / "review_answers.jsonl").read_text().splitlines())
+        reviews += [r for r in old if r["helper"] not in {x["helper"] for x in reviews}]
+    reviews.sort(key=lambda r: (r["number"], r["started"]))
     (out / "review_answers.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in reviews))
     d = pd.DataFrame([as_row(r) for r in reviews])
     d.to_csv(out / "review.csv", index=False)
     print(d[["number", "model", "one_answer_per_stage", "answers_valid", "only_told_files", "read_both_files", "same_activity"]].to_string(index=False)
           if len(d) else "No reviews found.")
+    if which == "real" and len(d):
+        plan = pd.read_csv(out / "review_plan.csv", dtype={"number": str})
+        wanted = [*plan["number"], *(plan.loc[plan["reviewed_twice"], "number"] + "b")]
+        complete = d.loc[d["one_answer_per_stage"] & d["answers_valid"], "number"]
+        left = [n for n in wanted if n not in set(complete)]
+        print(f"{len(wanted) - len(left)} of {len(wanted)} reviews complete. Still to do: {', '.join(left) or 'none'}")
+        twice = sorted(complete[complete.duplicated()].unique())
+        if twice:
+            print(f"More than one complete review with the same number: {', '.join(twice)}")
 
 
 if __name__ == "__main__":

@@ -189,7 +189,7 @@ CHECK_FILES = 40  # files drawn for a person to check, half of them web pages
 # =============================================================================
 # Part B settings: AI-assisted review (decisions in METHODS.md)
 # =============================================================================
-REVIEW_PER_STRATUM = 15  # documents per stratum (all of them if fewer)
+REVIEW_PER_STRATUM = 25  # documents per stratum (all of them if fewer); 15 for the trial on five documents
 REVIEW_CHARS = 30_000  # only the first characters of a document are sent
 REVIEW_RECORD_CHARS = 15_000  # the same for the IATI record of each activity
 REVIEW_MAX_ACTIVITIES = 3  # for a document linked from several activities, at most this many records are given
