@@ -185,3 +185,13 @@ READ_SECONDS = 180  # give up on a file that takes longer than this to read
 MAX_UNPACKED_BYTES = 300 * 1024 * 1024  # do not unpack an Office file that is larger than this inside
 TRIAL_FILES = 50
 CHECK_FILES = 40  # files drawn for a person to check, half of them web pages
+
+# =============================================================================
+# Part B settings: AI-assisted review (decisions in METHODS.md)
+# =============================================================================
+REVIEW_PER_STRATUM = 15  # documents per stratum (all of them if fewer)
+REVIEW_CHARS = 30_000  # only the first characters of a document are sent
+REVIEW_RECORD_CHARS = 15_000  # the same for the IATI record of each activity
+REVIEW_MAX_ACTIVITIES = 3  # for a document linked from several activities, at most this many records are given
+REVIEW_TWICE = 10  # documents reviewed twice, to see how much the answers vary
+REVIEW_CHECKED = 10  # documents whose answers a person checks

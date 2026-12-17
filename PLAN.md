@@ -1,5 +1,7 @@
 # Plan: AI readiness of IATI documents
 
+**This is the first plan, of 7 December 2026, kept as a record.** Part B changed during the work: `METHODS.md` describes what was done. The entry on the AI-assisted review below was replaced on 16 December 2026.
+
 Specification: Section 3 and Tables 2 to 4 of the working paper on AI readiness of IATI documents (not part of this repository).
 
 ## Data (checked 7 December 2026)
@@ -29,7 +31,7 @@ Reads `urls.parquet` only. Outputs in `outputs/bulk_2026-10-30/part_b/`; downloa
 
 - `b1_sample_retrieve.py`: stratified sample of unique `http(s)` URLs, fixed seed. Proposed: 400 per stratum (all if fewer), at most 40 URLs per publisher, 9 strata (see `METHODS.md`), so about 3,000 URLs. One request at a time, at most one every 2 seconds per host, `robots.txt` respected, 30 s timeout, 50 MB cap, resumable cache. Estimated run time 1 to 2 hours. Tested on a local test server only. Phase 4 retrieves 50 URLs first.
 - `b2_read.py`: text extraction (PDF, Word, HTML, others), Levels 2, 3 (content), 4 (content) and governance text checks.
-- `b3_ai_review.py`: about 50 documents per stratum (about 400 in total), packet of truncated text plus the IATI record, `prompts/review_v1.md`, Anthropic API, raw responses saved, 10% to `manual_check.csv`. Cost estimate before any call.
+- `b3_ai_review.py`: prepares the texts and collects the answers of the AI-assisted review. The review itself is done in Claude Code on the author's existing plan, not through a paid API, with the instructions in `prompts/review_v1.md`. 15 documents per stratum (all if fewer), 87 in all; this may be raised after a trial on 5 documents. 10 answers are checked by a person and 10 documents are reviewed twice. (The first plan was about 400 documents through a paid API.)
 
 ## Results page
 

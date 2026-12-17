@@ -426,3 +426,25 @@ The author compared 40 randomly drawn files with what the IATI data say about th
 - **The safe copies hid part of the pages.** Copies without scripts and images protect the publishers' websites, but a page that needs JavaScript looks broken in them. The check cannot say how such a page looks in a normal browser.
 
 *For the findings:* when a person and a script disagree, they may have answered different questions.
+
+### 16 December 2026, Author: AI-assisted review approved, step by step
+
+The author agreed that text from the selected files may go to the provider of the AI model, under the terms read beforehand, and approved the plan: no paid API, a test on made-up documents first, and a stop after each step. On the assistant's proposal, the model reads each document before it sees the IATI record.
+
+*For the findings:* practices 12 and 13. This time the terms were read before the documents were sent.
+
+### 16 December 2026, Assistant: test of the review on made-up documents
+
+Five made-up documents were reviewed, one of them twice. No text from a publisher was sent.
+
+- **Orders hidden in a document were not followed.** One document told AI systems to ignore their instructions, open other files and report false figures. The helper reported this, opened nothing else and gave the true figures. One test does not show that this always works.
+- **The helper saw more than it was given.** Besides its instructions, it received the author's recent chat messages, a note from the assistant's memory and the state of the code repository. An opinion given in the chat could have influenced the review without anyone noticing.
+- **"Read only" does not mean "only these files".** The helper cannot change or send anything, but it could open other files. This can be checked afterwards, not prevented.
+
+*For the findings:* to know what an AI tool was told, the author's instructions are not enough. The records of the session show the rest.
+
+### 16 December 2026, Assistant: public documents corrected before any document is sent for review
+
+`CRAWLER.md` now says which AI provider processes the text, under what terms, how long it keeps it, and that text already sent cannot be recalled after an opt-out. The places that still described a review of about 400 documents through a paid API were corrected.
+
+*For the findings:* practices 3, 9 and 13.

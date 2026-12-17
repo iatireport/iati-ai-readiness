@@ -1,0 +1,15 @@
+<iati-activity default-currency="USD" xml:lang="en">
+  <iati-identifier>XX-EXAMPLE-1-EDU03</iati-identifier>
+  <reporting-org ref="XX-EXAMPLE-1" type="21"><narrative>Example Aid</narrative></reporting-org>
+  <title><narrative>Girls' education in Norland province</narrative></title>
+  <description type="1"><narrative>Support to secondary schools in Norland so that more girls finish lower secondary education.</narrative></description>
+  <activity-status code="2"/>
+  <activity-date iso-date="2022-01-01" type="2"/>
+  <activity-date iso-date="2024-12-31" type="3"/>
+  <contact-info><email>someone@example.org</email></contact-info>
+  <recipient-country code="UG"/>
+  <location><name><narrative>Norland</narrative></name></location>
+  <budget type="1"><period-start iso-date="2022-01-01"/><period-end iso-date="2024-12-31"/><value currency="USD" value-date="2022-01-01">400000</value></budget>
+  <transaction><transaction-type code="3"/><transaction-date iso-date="2022-01-01"/><value currency="USD" value-date="2022-01-01">100000</value></transaction>
+  <document-link url="https://example.org/02.pdf" format="application/pdf"><title><narrative>Document</narrative></title></document-link>
+</iati-activity>

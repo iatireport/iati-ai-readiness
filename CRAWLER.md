@@ -33,10 +33,22 @@ A test of 50 addresses on 8 December 2026, then the sample in six sessions of ab
 
 ## What happens to the files
 
-The files are stored on the researcher's computer for the analysis. They are **not redistributed** or published, and they are deleted when the working paper is final. The code was written and the results were checked with an AI coding assistant (Claude Code, by Anthropic). To check the results, the assistant read short excerpts of some of the files, which were processed by its provider. An earlier version of this page did not say so. A further review of a small subsample of extracted text by an AI model is planned. The provider's terms on how it may use that text will be checked before that review, and stated in the method. The project does not collect documents to train AI models. The published results are counts and shares by type of publisher, with notes on individual publishers based on their public IATI data.
+The files are stored on the researcher's computer for the analysis. They are **not redistributed** or published, and they are deleted when the working paper is final. The code was written and the results were checked with an AI coding assistant (Claude Code, by Anthropic). To check the results, the assistant read short excerpts of some of the files, which were processed by its provider. An earlier version of this page did not say so. The project does not collect documents to train AI models. The published results are counts and shares by type of publisher, with notes on individual publishers based on their public IATI data.
+
+## Review by an AI model
+
+The next step is a review of a small subsample, fewer than 150 documents, by an AI model (Claude, by Anthropic). It tests how usable the documents are for AI tools. The model gets at most the first 30,000 characters of each document's text, and the public IATI record of the activity. Files in which a script found a possible email address or telephone number are left out. Names of people may remain in the text.
+
+The text is processed by Anthropic under its terms for consumer accounts, read on 16 December 2026. The account's setting that allows its content to be used to train models is off. With that setting off, the terms say:
+
+- The text is not used to train models, and is kept for 30 days.
+- Text flagged in a safety review is an exception: it can be kept for up to 2 years and used for training.
+- Feedback sent to Anthropic is another exception. This project sends none.
+
+The same terms apply to the excerpts read earlier.
 
 ## How to be left out, or ask a question
 
-Write to **iatiresearch@gmail.com**. If you ask to be left out, your site is not requested again, any files already retrieved from it are deleted, and the exclusion is counted (by site name only) in the published method. You can also block the crawler in `robots.txt` as shown above.
+Write to **iatiresearch@gmail.com**. If you ask to be left out, your site is not requested again, any files already retrieved from it are deleted, its documents are left out of any AI review still to be done, and the exclusion is counted (by site name only) in the published method. Text that an AI model has already processed cannot be recalled: it stays with the provider for the periods given above. You can also block the crawler in `robots.txt` as shown above.
 
 The method, the code and a record of how the crawl went are in this repository: see [`part_b_document_review/RESPONSIBLE_RETRIEVAL.md`](part_b_document_review/RESPONSIBLE_RETRIEVAL.md).

@@ -1,0 +1,15 @@
+<iati-activity default-currency="USD" xml:lang="en">
+  <iati-identifier>XX-EXAMPLE-3-ROADS</iati-identifier>
+  <reporting-org ref="XX-EXAMPLE-1" type="21"><narrative>Example Ministry</narrative></reporting-org>
+  <title><narrative>Rural roads maintenance, Estmoor district</narrative></title>
+  <description type="1"><narrative>Maintenance of 220 km of rural roads in Estmoor.</narrative></description>
+  <activity-status code="2"/>
+  <activity-date iso-date="2021-07-01" type="2"/>
+  <activity-date iso-date="2025-06-30" type="3"/>
+  <contact-info><email>someone@example.org</email></contact-info>
+  <recipient-country code="NP"/>
+  <location><name><narrative>Estmoor</narrative></name></location>
+  <budget type="1"><period-start iso-date="2021-07-01"/><period-end iso-date="2025-06-30"/><value currency="USD" value-date="2021-07-01">3100000</value></budget>
+  <transaction><transaction-type code="3"/><transaction-date iso-date="2021-07-01"/><value currency="USD" value-date="2021-07-01">775000</value></transaction>
+  <document-link url="https://example.org/05.pdf" format="application/pdf"><title><narrative>Document</narrative></title></document-link>
+</iati-activity>

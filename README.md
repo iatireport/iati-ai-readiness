@@ -24,14 +24,15 @@ Part B is also a test of responsible AI-assisted retrieval: how the documents ca
 | Folder or file | Content |
 |---|---|
 | `part_a_metadata/a1_extract.py` | Part A: document links, unique URLs, activities and the Part A measures |
-| `part_b_document_review/` | Part B (in progress): `b1_sample_retrieve.py` (sample and crawler), `b2_read.py` (reads the retrieved files), `false_successes.csv` (pages confirmed by the author as errors, advertisements or placeholders), responsible retrieval practices and the retrieval journal |
+| `part_b_document_review/` | Part B (in progress): `b1_sample_retrieve.py` (sample and crawler), `b2_read.py` (reads the retrieved files), `b3_ai_review.py` (prepares the AI-assisted review and collects its answers), `false_successes.csv` (pages confirmed by the author as errors, advertisements or placeholders), responsible retrieval practices and the retrieval journal |
+| `prompts/review_v1.md` | The instructions given to the AI model that reviews the documents |
 | `CRAWLER.md` | Information for website administrators about the crawler |
 | `config.py` | Paths and the few method settings, each with a comment |
 | `reference/` | IATI codelists and 2025 exchange rates, with their sources (`reference/README.md`) |
 | `report/results.qmd` | The results page (R), with a Part A section and a Part B section |
 | `tests/` | A small hand-made XML file with known answers, and the tests |
 | `METHODS.md` | Every method decision not settled by the paper, one section for each part |
-| `PLAN.md` | The plan of the work, with sample sizes and open questions |
+| `PLAN.md` | The first plan of the work, kept as a record |
 | `requirements.txt` | Exact Python package versions |
 
 The repository holds the code and the documentation, not the data. The IATI bulk copy, the outputs, and (in Part B) the downloaded documents and their extracted text are left out.
@@ -99,6 +100,12 @@ Reading the retrieved files makes no web requests. `trial` reads about 50 files,
 
 ```bash
 .venv/bin/python part_b_document_review/b2_read.py check
+```
+
+The AI-assisted review (Level 5, in progress) is done in the Claude Code app, not by a script. This script only prepares the texts and collects the answers; it calls no AI model and makes no web requests. `made-up` prepares the made-up documents in `tests/`, `prepare` draws the real ones, and `collect made-up` or `collect real` gathers the answers:
+
+```bash
+.venv/bin/python part_b_document_review/b3_ai_review.py made-up
 ```
 
 **Results page**, after Part A:

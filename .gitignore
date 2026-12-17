@@ -31,3 +31,6 @@ report/*_files/
 
 # Working notes for the next session (not part of the repository)
 prompt_for_next_chat.md
+
+# Copy of prompts/review_v1.md made by b3_ai_review.py, and local Claude Code settings
+.claude/

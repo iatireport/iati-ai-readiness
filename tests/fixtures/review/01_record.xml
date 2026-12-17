@@ -1,0 +1,15 @@
+<iati-activity default-currency="EUR" xml:lang="en">
+  <iati-identifier>XX-EXAMPLE-1-WASH07</iati-identifier>
+  <reporting-org ref="XX-EXAMPLE-1" type="21"><narrative>Example Aid</narrative></reporting-org>
+  <title><narrative>WASH Phase II - Tarnia Valley</narrative></title>
+  <description type="1"><narrative>Safe water for rural communities in the Tarnia Valley through new wells and trained water committees.</narrative></description>
+  <activity-status code="2"/>
+  <activity-date iso-date="2023-03-01" type="2"/>
+  <activity-date iso-date="2026-02-28" type="3"/>
+  <contact-info><email>someone@example.org</email></contact-info>
+  <recipient-country code="KE"/>
+  <location><name><narrative>Tarnia Valley</narrative></name></location>
+  <budget type="1"><period-start iso-date="2023-03-01"/><period-end iso-date="2026-02-28"/><value currency="EUR" value-date="2023-03-01">850000</value></budget>
+  <transaction><transaction-type code="3"/><transaction-date iso-date="2023-03-01"/><value currency="EUR" value-date="2023-03-01">212500</value></transaction>
+  <document-link url="https://example.org/01.pdf" format="application/pdf"><title><narrative>Document</narrative></title></document-link>
+</iati-activity>

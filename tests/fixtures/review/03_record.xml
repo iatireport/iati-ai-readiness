@@ -1,0 +1,15 @@
+<iati-activity default-currency="GBP" xml:lang="en">
+  <iati-identifier>XX-EXAMPLE-1-AGR11</iati-identifier>
+  <reporting-org ref="XX-EXAMPLE-1" type="21"><narrative>Example Aid</narrative></reporting-org>
+  <title><narrative>Drought-resistant seed for small farms in Westmark</narrative></title>
+  <description type="1"><narrative>Distribution of drought-resistant maize and sorghum seed to 5,000 small farms.</narrative></description>
+  <activity-status code="2"/>
+  <activity-date iso-date="2024-06-01" type="2"/>
+  <activity-date iso-date="2027-05-31" type="3"/>
+  <contact-info><email>someone@example.org</email></contact-info>
+  <recipient-country code="MW"/>
+  <location><name><narrative>Westmark</narrative></name></location>
+  <budget type="1"><period-start iso-date="2024-06-01"/><period-end iso-date="2027-05-31"/><value currency="GBP" value-date="2024-06-01">1200000</value></budget>
+  <transaction><transaction-type code="3"/><transaction-date iso-date="2024-06-01"/><value currency="GBP" value-date="2024-06-01">300000</value></transaction>
+  <document-link url="https://example.org/03.pdf" format="application/pdf"><title><narrative>Document</narrative></title></document-link>
+</iati-activity>

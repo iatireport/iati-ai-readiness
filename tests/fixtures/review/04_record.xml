@@ -1,0 +1,16 @@
+<iati-activity default-currency="EUR" xml:lang="en">
+  <iati-identifier>XX-EXAMPLE-2-SANTE-2</iati-identifier>
+  <reporting-org ref="XX-EXAMPLE-1" type="21"><narrative>Exemple Santé</narrative></reporting-org>
+  <title><narrative>Santé maternelle à Boulona</narrative></title>
+  <description type="1"><narrative>Réduire la mortalité maternelle dans le district de Boulona par la formation de sages-femmes.</narrative></description>
+  <activity-status code="2"/>
+  <activity-date iso-date="2023-01-01" type="2"/>
+  <activity-date iso-date="2025-12-31" type="3"/>
+  <contact-info><email>someone@example.org</email></contact-info>
+  <recipient-country code="BF"/>
+  <location><name><narrative>Boulona</narrative></name></location>
+  <budget type="1"><period-start iso-date="2023-01-01"/><period-end iso-date="2025-12-31"/><value currency="EUR" value-date="2023-01-01">2400000</value></budget>
+  <transaction><transaction-type code="3"/><transaction-date iso-date="2023-01-01"/><value currency="EUR" value-date="2023-01-01">600000</value></transaction>
+  <result type="1"><title><narrative>Sages-femmes formées</narrative></title><indicator measure="1"><title><narrative>Nombre de sages-femmes formées</narrative></title><period><period-start iso-date="2024-01-01"/><period-end iso-date="2024-12-31"/><target value="120"/><actual value="95"/></period></indicator></result>
+  <document-link url="https://example.org/04.pdf" format="application/pdf"><title><narrative>Document</narrative></title></document-link>
+</iati-activity>
