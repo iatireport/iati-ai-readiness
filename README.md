@@ -15,7 +15,7 @@ The assessment has two parts, kept separate in the folders, the outputs and the 
 | **A. Metadata analysis** (`part_a_metadata/`) | Reads every document link in the bulk copy and checks its metadata | IATI bulk copy and the traceability pipeline's outputs. No web access | 0; 3 (metadata); 4 (URL reuse); dataset licenses |
 | **B. Document retrieval and AI-assisted review** (`part_b_document_review/`) | Retrieves a sample of the documents from publisher websites, reads them, and has an AI model review a subsample | Part A's list of unique URLs, and the documents | 1; 2; 3 (language); 4 (document text); 5; governance text checks |
 
-Part A runs and can be reported on its own. Part B reads Part A's outputs, but nothing in Part A depends on Part B. **Part B is in progress.**
+Part A runs and can be reported on its own. Part B reads Part A's outputs, but nothing in Part A depends on Part B. **Both parts are complete.** Part B retrieved the sample on 8 and 16 December 2026 and ended with the AI-assisted review (Level 5) on 16 and 17 December 2026; the crawler is no longer running.
 
 Part B is also a test of responsible AI-assisted retrieval: how the documents can be retrieved and reviewed with AI tools without harming publishers or their data, and what IATI policy would need to say about it. The practices and the lessons for IATI are in [`part_b_document_review/RESPONSIBLE_RETRIEVAL.md`](part_b_document_review/RESPONSIBLE_RETRIEVAL.md), and what happens during the crawl in [`part_b_document_review/retrieval_journal.md`](part_b_document_review/retrieval_journal.md). Website administrators: see [`CRAWLER.md`](CRAWLER.md).
 
@@ -24,7 +24,7 @@ Part B is also a test of responsible AI-assisted retrieval: how the documents ca
 | Folder or file | Content |
 |---|---|
 | `part_a_metadata/a1_extract.py` | Part A: document links, unique URLs, activities and the Part A measures |
-| `part_b_document_review/` | Part B (in progress): `b1_sample_retrieve.py` (sample and crawler), `b2_read.py` (reads the retrieved files), `b3_ai_review.py` (prepares the AI-assisted review and collects its answers), `false_successes.csv` (pages confirmed by the author as errors, advertisements or placeholders), responsible retrieval practices and the retrieval journal |
+| `part_b_document_review/` | Part B: `b1_sample_retrieve.py` (sample and crawler), `b2_read.py` (reads the retrieved files), `b3_ai_review.py` (prepares the AI-assisted review and collects its answers), `false_successes.csv` (pages confirmed by the author as errors, advertisements or placeholders), responsible retrieval practices and the retrieval journal |
 | `prompts/review_v1.md` | The instructions given to the AI model that reviews the documents |
 | `CRAWLER.md` | Information for website administrators about the crawler |
 | `config.py` | Paths and the few method settings, each with a comment |
@@ -76,7 +76,7 @@ AIRWP_TRACE_DIR=/path/to/iati-network-traceability/outputs/bulk_2026-10-30
 .venv/bin/python part_a_metadata/a1_extract.py
 ```
 
-**Part B** (in progress). Drawing the sample makes no web requests:
+**Part B** (complete; the commands are kept so that the work can be checked or repeated). Drawing the sample makes no web requests:
 
 ```bash
 .venv/bin/python part_b_document_review/b1_sample_retrieve.py sample
@@ -102,7 +102,7 @@ Reading the retrieved files makes no web requests. `trial` reads about 50 files,
 .venv/bin/python part_b_document_review/b2_read.py check
 ```
 
-The AI-assisted review (Level 5, in progress) is done in the Claude Code app, not by a script. This script only prepares the texts and collects the answers; it calls no AI model and makes no web requests. `made-up` prepares the made-up documents in `tests/`, `prepare` draws the real ones, and `collect made-up` or `collect real` gathers the answers:
+The AI-assisted review (Level 5) was done in the Claude Code app, not by a script. This script only prepares the texts and collects the answers; it calls no AI model and makes no web requests. `made-up` prepares the made-up documents in `tests/`, `prepare` draws the real ones, and `collect made-up` or `collect real` gathers the answers:
 
 ```bash
 .venv/bin/python part_b_document_review/b3_ai_review.py made-up

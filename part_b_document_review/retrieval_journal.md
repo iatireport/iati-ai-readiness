@@ -476,3 +476,11 @@ The author compared the model's answers for 10 documents with the original files
 Two points were then traced by the assistant. A repeated phrase in one IATI record that looked inserted came from the publisher's own data. The text of the two checked Arabic documents had been extracted in the right order, but in another Arabic document in the review more than half of the common words came out backward. What made the checked Arabic answers look garbled was not found.
 
 *For the findings:* lessons 41 to 43.
+
+### 17 December 2026, Assistant: the journal summarized on the results page
+
+The author asked for the journal's findings to be part of the results page, not only linked. The page now has a section on responsible AI-assisted retrieval: a table of the safeguards, five themes drawn from the lessons, a table of the main errors in the assistant's work and who found them, and six points for IATI, led by "guardrails before scale". Counts are computed from the outputs and from this journal's headings when the page is rendered; the errors table is a selection from this journal. The introduction and the opening of Part B now also summarize Level 5. No web access, and no document text or review answer was read for this.
+
+While checking the numbers, the assistant found that lesson 40 gave 338 readable document files. The data show 342: 338 could be searched for contact details, and 4 older Office files could not. Lesson 40 is corrected. The review sessions are dated in the author's local time (16 and 17 December); the times the review records are in UTC, which made them look like a single day.
+
+*For the findings:* a number written in a lesson needs the same check as a number in a table.

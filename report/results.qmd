@@ -48,13 +48,40 @@ has_review <- has_b && all(file.exists(file.path(dir_b, c("review.csv", "review_
 rcheck_file <- file.path(dir_b, "review_check.csv")
 rcheck <- if (has_review && file.exists(rcheck_file)) rd(rcheck_file)
 has_rcheck <- !is.null(rcheck) && mean(!is.na(rcheck$verdict[rcheck$item != "Anything important the model missed"])) > 0.9
+if (has_review) {  # read here because the introduction and the opening summary of Part B report Level 5 too
+  plan <- rd(file.path(dir_b, "review_plan.csv")) |> mutate(number = sprintf("%03d", as.integer(number)))
+  rv_all <- rd(rev_file) |> mutate(number = str_pad(number, 3, pad = "0"))
+  rv <- rv_all |> filter(!str_ends(number, "b")) |> left_join(plan, by = "number")
+  stopifnot(nrow(rv) == nrow(plan), rv$one_answer_per_stage, rv$answers_valid, rv$only_told_files)
+  rv_miss <- filter(rv, !coalesce(mentions_activity, FALSE))  # documents the strict text search did not connect
+}
+if (has_rcheck) {  # the person's check of the model's answers
+  rc_all <- rcheck |>
+    filter(item != "Anything important the model missed") |>
+    mutate(number = sprintf("%03d", as.integer(number)), verdict = coalesce(str_to_lower(str_trim(verdict)), "not marked")) |>
+    left_join(plan |> select(number, detected_language), by = "number")
+  rc_docs <- n_distinct(rc_all$number)
+  rc_arabic <- n_distinct(rc_all$number[rc_all$detected_language == "ar"])
+  rc_wrong <- sum(rc_all$verdict == "wrong")
+}
 usd_bn <- function(x) paste0("$", formatC(x / 1e9, format = "f", digits = 1), "bn")
 ```
 
 This page reports the assessment of documents linked to IATI activity records (the `document-link` element), as defined in Section 3 of the working paper. It has two parts, kept separate:
 
 - **Part A, metadata analysis.** All document links in the bulk copy, using only the IATI data. No web access.
-- **Part B, document retrieval and AI-assisted review.** A sample of the documents, retrieved from publisher websites and read.
+- **Part B, document retrieval and AI-assisted review.** A sample of the documents, retrieved from publisher websites and read by a script (Levels 1 to 4). An AI model reviewed a subsample of them (Level 5). Part B is also a test of responsible AI-assisted retrieval, reported in its last section.
+
+```{r intro-level5, eval = has_review && has_rcheck, results = "asis"}
+cat(sprintf(paste0(
+  "**Level 5 in brief.** An AI model read %s document files from the sample and compared each with the IATI record of its ",
+  "activity. Of the %s that a strict text search could not connect to their activity, it judged %s to be about the activity ",
+  "and %s partly about it. A person checked its answers on %s documents and found none wrong, but could not check the %s in ",
+  "Arabic. The review is small by choice, because of the safeguards described at the end of Part B.\n"),
+  fmt(nrow(rv)), fmt(nrow(rv_miss)), fmt(sum(rv_miss$same_activity == "yes")), fmt(sum(rv_miss$same_activity == "partly")),
+  rc_docs, rc_arabic))
+stopifnot(rc_wrong == 0)  # the sentence above says that no answer was wrong
+```
 
 Method decisions are recorded in `METHODS.md`.
 
@@ -611,6 +638,18 @@ cat(sprintf(paste0(
   fmt(nrow(retr)), pct_n(sum(retr$outcome == "retrieved"), nrow(retr)), pct_n(n_ok, nrow(retr)), fmt(n_ok),
   fmt(sum(docs$level1 & docs$level2 & docs$kind == "Web pages")),
   fmt(sum(docs$level1 & docs$level2 & docs$kind == "Document files"))))
+if (has_review && has_rcheck) {
+  stopifnot(rc_wrong == 0)  # the text below says that no answer was wrong
+  cat(sprintf(paste0(
+    "\nAn AI model then reviewed %s of the %s readable document files (Level 5): it read each document first, said what it ",
+    "is about, and then compared it with the IATI record. Of the %s documents that the strict text search of Level 4 could not ",
+    "connect to their activity, the model judged %s to be about the activity and %s partly about it. A person checked the ",
+    "model's answers on %s documents and found none wrong; the answers on the %s documents in Arabic could not be checked. ",
+    "The person also noted that documents often give helpful context even when they do not describe the activity itself, ",
+    "and that tables such as logframes lose their structure when the text is extracted.\n"),
+    fmt(nrow(rv)), fmt(sum(docs$level1 & docs$level2 & docs$kind == "Document files")), fmt(nrow(rv_miss)),
+    fmt(sum(rv_miss$same_activity == "yes")), fmt(sum(rv_miss$same_activity == "partly")), rc_docs, rc_arabic))
+}
 ```
 
 ```{r b-how, eval = has_b, results = "asis"}
@@ -625,7 +664,7 @@ cat(sprintf(paste0(
   "countries, so this group does not stand for organizations in the Global South.\n",
   "- **The labels are automatic.** A script assigned them by fixed rules (see `METHODS.md`).%s\n"),
   paste(format(days, "%d %B %Y") |> str_remove("^0"), collapse = " and "),
-  if (has_check) " A person checked a small random sample of them: see the last section." else
+  if (has_check) " A person checked a small random sample of them: see *Check of the labels by a person*." else
     " An AI coding assistant compared samples of them with the files. No person has done so yet, apart from the 17 pages confirmed as errors, advertisements or placeholders."))
 ```
 
@@ -873,10 +912,7 @@ cat("Not done yet. The AI-assisted review of a subsample is the next step of Par
 ```
 
 ```{r b5-data, eval = has_review}
-plan <- rd(file.path(dir_b, "review_plan.csv")) |> mutate(number = sprintf("%03d", as.integer(number)))
-rv_all <- rd(rev_file) |> mutate(number = str_pad(number, 3, pad = "0"))
-rv <- rv_all |> filter(!str_ends(number, "b")) |> left_join(plan, by = "number")
-stopifnot(nrow(rv) == nrow(plan), rv$one_answer_per_stage, rv$answers_valid, rv$only_told_files)
+# plan, rv_all and rv are read in the setup chunk
 s5_order <- c(str_order[str_order %in% rv$stratum], "All")
 in5 <- function(s) factor(s, s5_order)
 same_levels <- c("yes", "partly", "no", "cannot tell")
@@ -933,7 +969,7 @@ rv |>
 ```
 
 ```{r b5-search-text, eval = has_review, results = "asis"}
-miss <- filter(rv, !coalesce(mentions_activity, FALSE))
+miss <- rv_miss
 cat(sprintf(paste0(
   "Where the strict text search found no mention of the activity (%s documents), the model judged %s to be about the activity ",
   "and %s partly about it. The model said what connected them: mostly the organization, a description in similar words, ",
@@ -991,7 +1027,7 @@ probs <- rv |>
                                "The IATI record was cut at 15,000 characters (recorded by the script)"),
                    n = c(sum(rv$document_cut), sum(rv$record_cut)))) |>
   arrange(desc(n)) |>
-  mutate(Problem = str_replace(Problem, "^other$", "other problems the model named") |> str_to_sentence(),
+  mutate(Problem = str_replace(Problem, "^other$", "other problems the model named") |> str_to_sentence() |> str_replace("\\biati\\b", "IATI"),
          Documents = n, Share = pct(n / nrow(rv), 0)) |>
   select(-n)
 kable(probs, caption = paste0(
@@ -1017,10 +1053,7 @@ cat(sprintf(paste0(
 ```
 
 ```{r b5-check, eval = has_rcheck, results = "asis"}
-rc <- rcheck |>
-  filter(item != "Anything important the model missed") |>
-  mutate(number = sprintf("%03d", as.integer(number)), verdict = coalesce(str_to_lower(str_trim(verdict)), "not marked")) |>
-  left_join(plan |> select(number, detected_language), by = "number") |>
+rc <- rc_all |>
   mutate(group = if_else(detected_language == "ar", "Documents in Arabic", "Documents the person could read"))
 tab <- rc |> count(group, verdict) |> pivot_wider(names_from = verdict, values_from = n, values_fill = 0)
 for (v in c("right", "partly", "wrong", "unsure", "not marked")) if (!v %in% names(tab)) tab[[v]] <- 0L
@@ -1038,23 +1071,6 @@ cat(paste0(
   "as broken: it was clear in the original file but had lost its structure in the extracted text, which is what the model saw. ",
   "The person also noted that documents often gave helpful context even when they did not describe the linked activity itself.\n"))
 ```
-
-## Responsible AI-assisted retrieval
-
-```{r b-responsible, eval = has_b, results = "asis"}
-excluded <- sum(rd(file.path(dir_b, "retrieval.csv"))$outcome == "excluded_on_request")
-cat(sprintf(paste0(
-  "The retrieval was also a test of how to fetch documents with AI tools responsibly. The crawler identified itself, ",
-  "followed each site's `robots.txt`, sent one request at a time, and did not get around any refusal. After a pilot, it ran ",
-  "in %s sessions of about 30 minutes, each started and watched by the author. URLs excluded at a site's request: %s.\n"),
-  n_distinct(retr$session, na.rm = TRUE), if (excluded == 0) "none" else excluded))
-```
-
-It was not free of mistakes. The crawler, its rules and the assistant's own checks were wrong several times, and each case is recorded:
-
-- [Practices, lessons learned and points for an IATI policy](https://github.com/iatireport/iati-ai-readiness/blob/master/part_b_document_review/RESPONSIBLE_RETRIEVAL.md)
-- [Retrieval journal](https://github.com/iatireport/iati-ai-readiness/blob/master/part_b_document_review/retrieval_journal.md): what happened, by date
-- [Information for website administrators](https://github.com/iatireport/iati-ai-readiness/blob/master/CRAWLER.md)
 
 ```{r b-check, eval = has_check, results = "asis"}
 cat("## Check of the labels by a person\n\n")
@@ -1094,3 +1110,202 @@ cat(sprintf(paste0(
   sum(chk$intended_file == "no" & chk$level1), sum(chk$intended_file == "no" & chk$level1 & !chk$level2),
   nrow(about), sum(about$mentions_activity), sum(about$mentions_activity_loose)))
 ```
+
+## Responsible AI-assisted retrieval
+
+```{r b-resp-missing, eval = has_b && !(has_review && has_check && has_rcheck), results = "asis"}
+cat("This section is written once the AI-assisted review and both checks by a person are complete.\n")
+```
+
+```{r b-resp-data, eval = has_b && has_review && has_check && has_rcheck}
+# The practices, lessons and journal are read from the documentation, so the counts follow them if they change
+doc_dir <- file.path("..", "part_b_document_review")
+rr <- read_lines(file.path(doc_dir, "RESPONSIBLE_RETRIEVAL.md"))
+numbered <- function(heading) {  # the numbered items under one heading of RESPONSIBLE_RETRIEVAL.md
+  start <- which(rr == heading)
+  end <- c(which(str_starts(rr, "## ") & seq_along(rr) > start), length(rr) + 1)[1]
+  sum(str_detect(rr[start:(end - 1)], "^\\d+\\. \\*\\*"))
+}
+n_lessons <- numbered("## Lessons learned so far")
+n_points <- numbered("## Points for an IATI policy on AI and automated access")
+jr <- str_match(read_lines(file.path(doc_dir, "retrieval_journal.md")),
+                "^### (\\d{1,2} \\w+ \\d{4}), (Author and Assistant|Author|Assistant)\\b")
+jr <- tibble(date = dmy(jr[, 2]), by = jr[, 3]) |> filter(!is.na(by))
+day <- function(d) str_remove(format(d, "%d %B %Y"), "^0")
+
+# The crawl: run manifest and every recorded outcome (also "excluded_on_request", which the tables above do not list)
+man <- fromJSON(file.path(dir_b, "retrieval_manifest.json"))
+ses_min <- as.numeric(difftime(ymd_hms(man$sessions$finished_utc), ymd_hms(man$sessions$session), units = "mins"))
+ra <- rd(file.path(dir_b, "retrieval.csv"))
+n_out <- function(o) sum(retr$outcome %in% o)
+n_excl_urls <- sum(ra$outcome == "excluded_on_request")
+fs <- rd(file.path(doc_dir, "false_successes.csv"))
+
+# What reached the AI model
+readable_files <- filter(docs, level1, level2, kind == "Document files")
+n_checkable <- sum(!is.na(readable_files$n_emails))  # the older Office files cannot be searched for contact details
+n_contact <- sum(readable_files$n_emails > 0 | readable_files$n_phones > 0, na.rm = TRUE)
+n_eligible <- sum(readable_files$n_emails == 0 & readable_files$n_phones == 0, na.rm = TRUE)
+```
+
+```{r b-resp-intro, eval = has_b && has_review && has_check && has_rcheck, results = "asis"}
+cat(sprintf(paste0(
+  "Part B was prepared and run with an AI coding assistant (Claude Code), and an AI model reviewed some of the documents. ",
+  "The work is therefore also a test of what responsible AI-assisted use of IATI documents requires. It followed fixed ",
+  "safeguards (Table B14). It was not free of mistakes: the crawler, its rules and the assistant's own checks were wrong ",
+  "several times. Each case was recorded as it happened in a public journal, which has %s dated entries from %s to %s ",
+  "(%s by the author, %s by the assistant and %s by both). This section summarizes the journal. The full record, with ",
+  "%s lessons and %s points for an IATI policy, is linked at the end.\n"),
+  nrow(jr), day(min(jr$date)), day(max(jr$date)), sum(jr$by == "Author"), sum(jr$by == "Assistant"),
+  sum(jr$by == "Author and Assistant"), n_lessons, n_points))
+```
+
+### What was done
+
+```{r b-resp-safeguards, eval = has_b && has_review && has_check && has_rcheck}
+tribble(
+  ~Safeguard, ~`What was done`, ~Evidence,
+  "Identification and notice",
+  "Every request named the project and gave a link to an information page and a contact address that was read. The IATI Secretariat was told before the first request.",
+  "User agent recorded for every run. Notice: journal, 8 December 2026.",
+  "Follow `robots.txt` and limit the load",
+  "One request at a time; at least 2 seconds between requests to a site, or longer if the site asks; at most 10 sampled URLs per site; each URL requested once.",
+  sprintf("%s URLs not requested because `robots.txt` asked crawlers to stay away; %s not requested because the site asked for more than 60 seconds between requests; %s sampled URLs left out to keep the limit per site.",
+          fmt(n_out("blocked_by_robots")), fmt(n_out("crawl_delay_too_long")), fmt(man$left_out_over_site_limit)),
+  "No way around a refusal",
+  "No log-in, no solving of bot checks, no imitation of a web browser. After a site had refused two different URLs, it was not asked again.",
+  sprintf("Refusals recorded as they came: bot checks %s, forbidden %s, log-in required %s, empty answers %s, too many requests %s. %s URLs not requested after two refusals by their site.",
+          n_out("bot_challenge"), n_out("forbidden"), n_out("login_required"), n_out("empty_answer"),
+          n_out("too_many_requests"), fmt(n_out("site_refused_twice"))),
+  "Opt-out",
+  "A site that asks to be left out is never requested again, and its files are deleted.",
+  sprintf("Sites that asked to be left out: %s. The mailbox was checked before the sessions were approved (journal).",
+          if (length(man$excluded_hosts) == 0 && n_excl_urls == 0) "none" else paste(length(man$excluded_hosts), "sites,", n_excl_urls, "URLs")),
+  "A person approves and watches",
+  "A pilot first. Then retrieval only in sessions of at most 30 minutes, each approved, started and watched by the author. No AI review without the author's approval.",
+  sprintf("Pilot of %s URLs on %s; %s sessions on %s, of %s to %s minutes each (one ran about a minute over the limit while the computer slept: lesson 24).",
+          sum(ra$pilot), day(as.Date(man$pilot$started_utc)), nrow(man$sessions),
+          paste(unique(day(as.Date(man$sessions$session))), collapse = " and "),
+          floor(min(ses_min)), round(max(ses_min))),
+  "Files kept private",
+  "Retrieved files stay on the author's computer, are not redistributed, and are deleted when the working paper is final.",
+  "Stated in `CRAWLER.md`.",
+  "Personal data",
+  "Only counts of possible email addresses and telephone numbers are kept, never the data. Files that hold any are not sent to the AI model.",
+  sprintf("%s of the %s readable document files that could be searched were left out of the AI review for possible contact details; %s older Office files, which cannot be searched for them, left out too.",
+          fmt(n_contact), fmt(n_checkable), fmt(nrow(readable_files) - n_checkable)),
+  "A limited, recorded AI review",
+  "The provider's terms were read first. At most the first 30,000 characters of each document; the model read the document before the IATI record; fixed, published instructions; the author's existing plan, no paid service.",
+  sprintf("%s documents, %s of them reviewed twice, by %s in Claude Code %s. Every helper opened only the two files it was given. Four sessions, the trial and three batches, on 16 and 17 December 2026 (journal).",
+          fmt(nrow(rv)), sum(str_ends(rv_all$number, "b")), str_replace(unique(rv$model), "claude-opus-5-5", "Claude Opus 5.5"),
+          unique(rv$claude_code)),
+  "Checks by a person",
+  "The author decided which pages count as failures, checked labels on a random sample of files, and checked the AI model's answers on a random sample of documents.",
+  sprintf("%s pages confirmed as errors, gambling pages, bot checks or placeholders; %s files checked; %s answers on %s documents checked.",
+          nrow(fs), nrow(check), nrow(rc_all), rc_docs),
+  "Open method",
+  "Code, instructions to the AI model, method decisions, practices and the journal are public.",
+  "The repository.") |>
+  kable(caption = paste(
+    "Table B14. Safeguards of Part B, in brief. The full practices are in `RESPONSIBLE_RETRIEVAL.md`. Counts are computed",
+    "from the outputs, except where the journal is named. Dates are the author's local dates."))
+```
+
+### What happened
+
+```{r b-resp-happened, eval = has_b && has_review && has_check && has_rcheck, results = "asis"}
+cat(sprintf(paste0(
+  "**Access and publisher controls** (lessons 9 to 11, 21 and 25). Publishers, and the platforms that host their documents, ",
+  "decide how much a responsible crawler can see. %s sampled URLs were not requested because the site's `robots.txt` asked ",
+  "crawlers to stay away; one government publisher's document server asks this of all crawlers (pilot, 8 December). Sites that ",
+  "refused once usually refused again, so after two refusals a site was left alone, and %s URLs were not requested for that ",
+  "reason (from session 3, 16 December). Many small publishers' documents sit on a few shared platforms, among them IATI's own ",
+  "publishing tool, so one platform's settings decide access for many publishers at once. One platform's requested pause ",
+  "between requests would have kept the crawl going for hours, which led to the limit of 10 URLs per site (8 December). And ",
+  "when an organization changes, its old address can stop serving its files all at once (session 5, 16 December).\n\n",
+  "**Links that fail or mislead** (lessons 6, 7, 17, 20, 23 and 27 to 29). A link that works is not the same as a document. ",
+  "%s sampled URLs led to a missing page. Others answered with something that is not the publisher's document: %s sampled URLs ",
+  "lead to gambling pages (from session 1 on, 16 December), %s answers reported success (\"accepted\") and held nothing (from session 2), ",
+  "and error messages came back as PDF files. Some links could never work for anyone else: %s carry a one-time code from a ",
+  "browser visit and %s points to `example.org`, an address reserved for examples (sessions 3 and 6). And a PDF file can look ",
+  "normal on screen and still store its letters as shapes, which a machine cannot read (16 December).\n\n",
+  "**Errors by the AI assistant, and who found them** (lessons 3 to 5, 8, 14 to 16, 22, 24, 30, 32 and 34 to 36). The ",
+  "crawler, the reading rules and many checks were written by the AI assistant, and they were wrong more than once ",
+  "(Table B15). The assistant found some of its errors itself, and local tests or a later run found others. Two of the most ",
+  "serious came to light only through the author's questions: excerpts of documents had reached the AI provider before its ",
+  "terms were read, and the assistant had described its own checks as made \"by hand\". Two patterns stand out. Tests that ",
+  "pass do not show that rules are followed, and a check that shares the blind spot of the first attempt confirms the error ",
+  "instead of finding it.\n"),
+  fmt(n_out("blocked_by_robots")), fmt(n_out("site_refused_twice")), fmt(n_out("not_found")),
+  sum(fs$reason == "gambling page"), n_out("empty_answer"), sum(str_detect(retr$url, "nonce")),
+  sum(str_detect(retr$url, "^https?://(www\\.)?example\\.org"))))
+```
+
+```{r b-resp-errors, eval = has_b && has_review && has_check && has_rcheck}
+tribble(
+  ~Date, ~`What went wrong`, ~`Found by`, ~`What changed`,
+  "8 December", "A check of two links, to GitHub only, used a user agent that imitates a web browser", "The assistant, afterwards", "The practices apply to every request, not only to the crawler",
+  "8 December", "A bot check sent as \"unavailable\" made the crawler wait and ask again", "Tests on the author's computer", "The crawler reads the page before it waits",
+  "8 December", "Rules labelled pages as log-ins or bot checks that probably were not", "The assistant, looking at the pilot's results", "Every page is kept for checking; narrower rules",
+  "16 December", "A `robots.txt` starting with an invisible mark could be ignored, with all tests passing. The pilot ran with this fault", "The assistant's checks before session 1", "Fixed and tested before any session",
+  "16 December", "The information page promised one `robots.txt` request per site; the crawler read it in each session", "The same checks", "The page corrected before any session",
+  "16 December", "`www.example.org` and `example.org` counted as two sites, so some sites had more than 10 sampled URLs", "The assistant, after session 1",
+    sprintf("One limit per site; %s URLs left out", fmt(man$left_out_over_site_limit)),
+  "16 December", "When the internet connection was lost, the crawler recorded about 1,000 links as failures of the sites in under three minutes", "Seen in the results after session 3", "Those rows removed, with a copy kept; the crawler checks its own connection",
+  "16 December", "A session ran about a minute over 30 minutes while the computer slept", "The assistant, from the recorded times", "The author keeps the computer awake during sessions",
+  "16 December", "The assistant reported that no document contains its activity's identifier, and confirmed it with a check that shared the blind spot", "The full run of the reading script",
+    sprintf("Corrected: %s texts contain it", sum(docs$mentions_identifier, na.rm = TRUE)),
+  "16 December", "\"No part of this report may be reproduced\" was read as permission to reuse, and photo credits as copyright notices", "The assistant's check of the labels", "Rules corrected",
+  "16 December", "Excerpts of more than 100 texts were read by the assistant, and so sent to its provider, before the provider's terms were read; the assistant called its own checks \"by hand\"", "The author's question", "Public pages corrected; terms read before the AI review",
+  "16 December", "Opening a saved web page for the author's check would have contacted the publisher's website", "The assistant, preparing the check", "Copies with text only",
+  "16 December", "In the test on made-up documents, each review helper also received the author's recent messages, a memory note and the state of the code", "The assistant, from the session records", "The review run in sessions in which nothing is said about the documents") |>
+  kable(caption = paste(
+    "Table B15. The main errors in the work of the AI assistant, in 2026, and who found them. From the journal, not computed:",
+    "most of these events left no trace in the final outputs, because they were corrected. Counts in the table are computed",
+    "where the outputs hold them. The list is a selection; every case is in the journal."))
+```
+
+```{r b-resp-provider, eval = has_b && has_review && has_check && has_rcheck, results = "asis"}
+about_n <- nrow(about); about_strict <- sum(about$mentions_activity)
+cat(sprintf(paste0(
+  "**What reaches the AI provider** (lessons 2, 34, 38 and 39). An AI tool run by a provider sends what it reads to that ",
+  "provider, whether or not it is the model chosen for the review. The coding assistant read excerpts of more than 100 texts to check its own ",
+  "rules before anyone had read the provider's terms (16 December). In the test of the review on made-up documents, each ",
+  "helper also received the author's recent messages, a note from the assistant's memory and the state of the code ",
+  "(16 December). For the review itself, the terms were read first and what was sent was limited: of %s readable document ",
+  "files, %s met the rules and %s were reviewed, each cut at 30,000 characters. Text already sent cannot be recalled if a ",
+  "publisher later asks to be left out.\n\n",
+  "**The need for a person to check** (lessons 8, 12, 19, 33, 37 and 41 to 43). The decisions that mattered were made or ",
+  "confirmed by the author. The author confirmed %s pages as errors, gambling pages, bot checks or placeholders before they ",
+  "counted as failures (16 December). A question by the author showed that the group then called \"Southern NGOs\" had about ",
+  "half of its URLs from publishers in donor countries; it is now \"National and regional NGOs\" (16 December). In the check ",
+  "of %s files, the author connected %s readable texts to their activity, where the strict text search found %s ",
+  "(16 December). In the check of the AI model's answers, none of %s answers on %s documents was wrong, but the answers on ",
+  "the %s documents in Arabic could not be checked, and a phrase in an IATI record that looked like an error of the ",
+  "project's script was in the publisher's own data (17 December).\n"),
+  fmt(nrow(readable_files)), fmt(n_eligible), fmt(nrow(rv)), nrow(fs), nrow(check), about_n, about_strict,
+  nrow(rc_all), rc_docs, rc_arabic))
+```
+
+### What it means for IATI
+
+```{r b-resp-policy, eval = has_b && has_review && has_check && has_rcheck, results = "asis"}
+cat(sprintf(paste0(
+  "The AI review could have been much larger. The technical means were there, and nothing in IATI data would have prevented ",
+  "a larger review or shown that it had happened. It stayed at %s documents because of the safeguards and the choice to add ",
+  "no cost (lesson 40). The %s points for an IATI policy in `RESPONSIBLE_RETRIEVAL.md` come down to six:\n"),
+  fmt(nrow(rv)), n_points))
+```
+
+1. **Guardrails before scale.** IATI could set out the safeguards it expects of AI use of its data and the linked documents, and ask larger projects to show how they meet them, with an accountable person who approves and watches automated work (policy points 7, 12 and 15).
+2. **Identify and announce.** Automated tools should name themselves and give a contact address that is read and an information page. Larger projects could tell the IATI Secretariat beforehand (points 1 and 2).
+3. **Respect publisher controls, and offer a way out.** `robots.txt`, rate limits and refusals should be followed, never bypassed, including by AI agents. Publishers and shared platforms could say whether their rules on automated access apply to documents linked from open IATI data. Opt-outs should be honored and reported (points 3, 4, 10 and 11).
+4. **Say what goes to AI providers, and keep personal data out.** Reports of AI use should say which provider processed the documents, under what terms and for how long. IATI guidance could cover personal data in linked documents (points 6 and 8).
+5. **Links that lead to the document, and keep doing so.** A document link should point to the document itself, in an open format, not to a social media post, a video, a shared folder or a viewer. Publishers could check from time to time that their links still work and still lead to their own content (points 9 and 13).
+6. **Documents that machines can read, trace and reuse.** PDF files with real text, the IATI identifier written in the document, tables also in a structured form, and reuse terms stated as a license that machines can recognize (points 5 and 14).
+
+The full record:
+
+- [Practices, lessons learned and points for an IATI policy](https://github.com/iatireport/iati-ai-readiness/blob/master/part_b_document_review/RESPONSIBLE_RETRIEVAL.md)
+- [Retrieval journal](https://github.com/iatireport/iati-ai-readiness/blob/master/part_b_document_review/retrieval_journal.md): what happened, by date
+- [Information for website administrators](https://github.com/iatireport/iati-ai-readiness/blob/master/CRAWLER.md)
