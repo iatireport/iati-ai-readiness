@@ -169,22 +169,25 @@ def draw(d: pd.DataFrame) -> pd.DataFrame:
     Only document files (not web pages) that pass Levels 1 and 2 and hold no possible email address or telephone number."""
     ok = d["level1"] & d["level2"] & (d["type"] != "html") & (d["n_emails"] == 0) & (d["n_phones"] == 0)
     d = d[ok].sort_values("url").sample(frac=1, random_state=config.SAMPLE_SEED)
-    d = d[d.groupby("stratum").cumcount() < config.REVIEW_PER_STRATUM].reset_index(drop=True)
-    d["number"] = [f"{i + 1:02d}" for i in d.index]
-    # Taken in turn from the strata, so that the small checks do not all fall in one group.
-    turn = d.assign(turn=d.groupby("stratum").cumcount()).sort_values(["turn", "number"])["number"]
-    d["reviewed_twice"] = d["number"].isin(turn[: config.REVIEW_TWICE])
-    d["checked_by_person"] = d["number"].isin(turn[config.REVIEW_TWICE: config.REVIEW_TWICE + config.REVIEW_CHECKED])
+    # Numbered in turn from the strata: one of each, then a second of each, and so on. So the first documents come
+    # from different strata, and a larger sample only adds numbers at the end.
+    d["turn"] = d.groupby("stratum").cumcount()
+    d = d[d["turn"] < config.REVIEW_PER_STRATUM].sort_values(["turn", "stratum"]).reset_index(drop=True)
+    d["number"] = [f"{i + 1:03d}" for i in d.index]
+    d["reviewed_twice"] = d.index < config.REVIEW_TWICE
+    d["checked_by_person"] = ~d["reviewed_twice"] & (d.index < config.REVIEW_TWICE + config.REVIEW_CHECKED)
     return d
 
 
 def prepare() -> None:
     out, folder = config.output_dir("part_b"), config.cache_dir() / "review" / FOLDERS["real"]
-    if (out / "review_plan.csv").exists():
-        raise SystemExit("review_plan.csv exists already, so the documents are not drawn again.")
     folder.mkdir(parents=True, exist_ok=True)
     install_helper()
     d = draw(pd.read_csv(out / "read.csv"))
+    if (out / "review_plan.csv").exists():  # a larger sample may add documents, but not change the numbers already given
+        old = pd.read_csv(out / "review_plan.csv", dtype={"number": str})
+        if list(old["url"]) != list(d["url"][: len(old)]):
+            raise SystemExit("The new draw does not start with the documents in review_plan.csv. Nothing was changed.")
     links = pd.read_parquet(config.output_dir("part_a") / "links.parquet", columns=["url", "copy_id"])
     links["url"] = links["url"].str.strip()
     links = links[links["url"].isin(d["url"])].drop_duplicates()

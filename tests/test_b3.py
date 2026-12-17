@@ -26,7 +26,7 @@ def test_record_text():
     assert "@" not in y and "contact-info" not in y and "document-link" not in y
 
 
-def test_draw():
+def test_draw(monkeypatch):
     d = pd.DataFrame({"url": [f"u{i}" for i in range(60)], "stratum": ["A"] * 40 + ["B"] * 20, "type": "pdf",
                       "level1": True, "level2": True, "n_emails": 0.0, "n_phones": 0.0})
     d.loc[0, "type"], d.loc[1, "n_emails"], d.loc[2, "n_phones"], d.loc[3, "level2"] = "html", 1, None, False
@@ -35,6 +35,9 @@ def test_draw():
     assert y.equals(b3.draw(d.sample(frac=1, random_state=1)))  # does not depend on the order of the rows
     assert y["reviewed_twice"].sum() == 10 and y["checked_by_person"].sum() == 10
     assert not (y["reviewed_twice"] & y["checked_by_person"]).any()
+    monkeypatch.setattr(b3.config, "REVIEW_PER_STRATUM", 18)
+    larger = b3.draw(d)
+    assert len(larger) == 36 and larger[: len(y)].equals(y)  # a larger sample keeps the numbers already given
 
 
 def helper_record(path: Path, files: list[str]) -> Path:
