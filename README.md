@@ -95,6 +95,12 @@ Reading the retrieved files makes no web requests. `trial` reads about 50 files,
 .venv/bin/python part_b_document_review/b2_read.py all
 ```
 
+`check` draws 40 files for a person to check, with a form to fill in (`check_by_hand.csv` in the outputs). Open the copies it makes, not the saved web pages themselves, which would load content from the publishers' websites:
+
+```bash
+.venv/bin/python part_b_document_review/b2_read.py check
+```
+
 **Results page**, after Part A:
 
 ```bash

@@ -92,6 +92,8 @@ What this exercise has shown about using AI tools to retrieve IATI documents res
 33. **Names of groups need checking too.** A group called "Southern NGOs" held mostly URLs from publishers in donor countries. The numbers were right and the name was wrong (16 December 2026).
 34. **An AI assistant that checks files also sends them to its provider.** The project had planned to check the provider's terms before the AI review, but the coding assistant had already read excerpts of the documents to check its own rules. Nobody had counted that as sending data. The rule has to cover every AI tool that sees the content, not only the planned one (16 December 2026).
 35. **"Checked by hand" has to say whose hand.** The assistant called its own checks "by hand". A check by an AI model is not a check by a person, and reports must not confuse the two (16 December 2026).
+36. **A saved web page still reaches the website when it is opened.** A browser loads its images and scripts from the publisher again, under the browser's identity. Pages have to be reduced to their text before a person checks them (16 December 2026).
+37. **A person and a script can answer different questions.** Asked whether a document names its activity, the author recognized 24 texts, often by similar words; the script's word-for-word search found 5. Neither was wrong. A low automated score says what a simple tool can connect, not what the document is about (16 December 2026).
 
 ## Points for an IATI policy on AI and automated access
 
@@ -110,4 +112,4 @@ This list grows as the work goes on. Each point comes from a practice above or f
 11. **Stated intent on automated access.** Publishers that close their document hosts to crawlers could say whether this applies to documents linked from their IATI data, which are published as open data (lesson 11).
 12. **Supervision of AI-run processes.** Automated retrieval run by or with an AI assistant should be limited in time and load, and started and ended by an accountable person (lessons 9 and 12).
 13. **Checking links over time.** Publishers could check from time to time that their document links still work, still lead to their own content and contain no personal data (lessons 17 and 18).
-14. **Documents that machines can read and trace.** Guidance could ask for PDF files with real text, checked by selecting and copying a sentence, and for the IATI activity identifier to be written in the document itself (lessons 28 and 31). Reuse terms should be stated as a license that machines can recognize (lesson 32).
+14. **Documents that machines can read and trace.** Guidance could ask for PDF files with real text, checked by selecting and copying a sentence, and for the IATI activity identifier to be written in the document itself, because documents often name their activity in different words from the IATI record (lessons 28, 31 and 37). Reuse terms should be stated as a license that machines can recognize (lesson 32).

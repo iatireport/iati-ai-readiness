@@ -184,3 +184,4 @@ MIN_NUMBER_DIGITS = 5  # a project number needs this many digits, so that a year
 READ_SECONDS = 180  # give up on a file that takes longer than this to read
 MAX_UNPACKED_BYTES = 300 * 1024 * 1024  # do not unpack an Office file that is larger than this inside
 TRIAL_FILES = 50
+CHECK_FILES = 40  # files drawn for a person to check, half of them web pages

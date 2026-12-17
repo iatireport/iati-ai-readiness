@@ -76,4 +76,22 @@ Decisions not settled by the working paper (Section 3). Each entry says what was
 
 **Who checked the labels (Phase 5).** The samples of labels were compared with the files by the AI coding assistant, not by a person. The author decided the rules and confirmed the 17 false successes from the assistant's descriptions. To make these checks, the assistant read short excerpts of more than 100 texts and images of a few pages, so these were processed by its provider (Anthropic). Email addresses and long numbers were masked; names of people were not. The author reports that the account's setting that allows sessions to be used to improve the provider's models is off. The provider's terms on storage have not been checked yet. Noted 16 December 2026.
 
+**Reporting Part B on the results page.** Decided 16 December 2026.
+
+1. *Base.* The main figure starts from the sampled URLs with an outcome (2,006), because each level depends on the ones below it (Table 3 of the paper). Shares of the 1,032 URLs that came back are shown next to it. The figure stops at Level 2: the mention of the activity is a lower bound, and the language can be compared for only some texts.
+2. *Document files and web pages* are reported separately for Levels 3 and 4 and governance.
+3. *Small bases.* Shares with a base below 30 carry an asterisk, as in Part A. Bases below 10 are shown as counts. Figures leave out groups with fewer than 30 URLs.
+4. *No results by publisher.* The paper asks for publisher results in an annex. Part B has too few URLs for most publishers to judge them fairly, so it reports by stratum only.
+5. *One URL blocked by the local network's filter* is shown in the group "Not reached or error", with a note that it is not the site's answer.
+
+**Check of the labels by a person.** `b2_read.py check` draws 40 retrieved URLs at random with the fixed seed, 20 web pages and 20 others, taken in turn from the strata, without the 50 files of the trial, on which the rules were corrected. The author opens each file and fills in a form that does not show the script's labels. The results page reports the agreement once every row is filled in. Forty files are too few for results by stratum, and rare failures are hardly tested: only 1 of the 40 fails Level 1. Web pages are opened as copies that hold only text and structure, because opening a saved page would request images and scripts from the publisher's website. Decided 16 December 2026.
+
+**Result of the check by a person.** The author filled in all 40 rows on 16 December 2026. Levels 1 and 2 together: of the 30 URLs that pass both, the author confirmed 25, was unsure about 5 and rejected none. One label at a time: Level 1, 29 of 35 agree; Level 2, 38 of 40; language, 22 of 22.
+
+1. *Level 1.* All 6 disagreements are pages that the script passed and the author rejected: blank pages, file viewers and a general page. All 6 fail Level 2, so the share that reaches both levels does not change, but Level 1 alone may be somewhat too high. The author saw copies without scripts and images, so the check cannot show how these pages look in a normal browser.
+2. *Level 2.* The 2 disagreements are a scanned PDF, in which no page holds stored text, and a page that returns the same text for other addresses. Both rules stay.
+3. *Level 4.* The author answered "yes" when the text or title described the activity in similar words, not only when it repeated them. This is a different question from the script's, so it is not reported as agreement. Of 24 readable texts that the author connected to their activity, the strict measure found 5 and the looser one 10. In the other 19, a search confirmed that the full title does not appear word for word: the rule works as written. Level 4 is therefore described as what a simple text search can connect.
+
+No rule or label was changed, because rules adjusted to these 40 files could no longer be tested on them. Decided 16 December 2026.
+
 **Opt-outs.** A host that asks to be left out is added to `EXCLUDED_HOSTS` in `config.py` with a dated line here. Its sampled URLs stay in the sample with the outcome "excluded on request", so the denominators stay clear; the sample is not redrawn. None so far.

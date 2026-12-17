@@ -401,3 +401,28 @@ The author asked how the planned AI-assisted review differs from the work alread
 `CRAWLER.md`, `METHODS.md`, the README and the practices were corrected. The author then checked the account used for the assistant: the setting that allows sessions to be used to improve the provider's models is off. How long the provider keeps the text is still to be checked.
 
 *For the findings:* the line between "a tool that helps to write code" and "an AI that reads the documents" disappears in practice. Both send content to a provider.
+
+### 16 December 2026, Author: plan for the Part B results page approved
+
+The author approved the tables and figures for Part B, results by stratum only (no publisher names), and a check of 40 files by the author. No web access.
+
+*For the findings:* practice 12.
+
+### 16 December 2026, Assistant: opening a saved web page is also a web request
+
+While preparing the files for the author's check, the assistant noticed that a saved web page, opened in a browser, loads its images, styles and scripts from the publisher's website again. This would have broken the statement that the retrieval is over, and the requests would not have carried the project's name. The author now gets copies that hold only the text and structure of each page. The form does not show the script's labels, so that they do not influence the answers.
+
+*For the findings:* "working only on saved files" is not true of web pages unless they are made safe to open first.
+
+### 16 December 2026, Author: 40 files checked by a person
+
+The author compared 40 randomly drawn files with what the IATI data say about them, without seeing the script's labels. This is the first check of the labels by a person. None of the 30 files that pass Levels 1 and 2 was rejected, and the language label was right in all 22 cases that could be compared. The author connected 24 readable texts to their activity, usually because the text or title described it in similar words; the script's strict measure found 5 of them and the looser one 10. The labels stay as they are.
+
+*For the findings:* a person recognizes a document that describes its activity in other words; a simple text search does not. Whether an AI model can do so is a question for the AI-assisted review.
+
+### 16 December 2026, Assistant: two faults in the design of the check
+
+- **The question was not exact.** The assistant meant "does the name of the activity appear in the text", but the form could also be read as "is the document about the activity". The two gave very different answers, and the assistant asked the author which was meant before reporting the result.
+- **The safe copies hid part of the pages.** Copies without scripts and images protect the publishers' websites, but a page that needs JavaScript looks broken in them. The check cannot say how such a page looks in a normal browser.
+
+*For the findings:* when a person and a script disagree, they may have answered different questions.

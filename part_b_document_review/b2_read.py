@@ -5,6 +5,7 @@ Run from the project folder:
     .venv/bin/python part_b_document_review/b2_read.py trial    (about 50 files)
     .venv/bin/python part_b_document_review/b2_read.py all      (every file, about 7 minutes)
     .venv/bin/python part_b_document_review/b2_read.py labels   (every file, using the text already extracted)
+    .venv/bin/python part_b_document_review/b2_read.py check    (draws 40 files for a person to check)
 
 Works only on the files already in cache/. It makes no web requests and uses no paid service.
 
@@ -18,6 +19,9 @@ and to cache/bulk_<index date>/ (never committed or shared):
   text/<file>.json    the extracted text of each file
   suspects.csv        pages that may be an error, an advertisement or a placeholder, for a person to check
                       (trial: suspects_trial.csv)
+
+"check" writes check_by_hand.csv to outputs/ (a form to fill in, without the script's labels) and copies of
+the files to cache/bulk_<index date>/check/.
 
 The files come from many websites and are untrusted. Each one is read in a separate process with a time
 limit, so a damaged or hostile file can only stop its own process. Nothing in a file is ever run, and
@@ -112,16 +116,20 @@ def pdf_text(body: bytes) -> dict:
             "encrypted": pdfium.raw.FPDF_GetSecurityHandlerRevision(doc) != -1}
 
 
+def page_encoding(body: bytes) -> str | None:
+    """utf-8 if the page can be read as such; otherwise None: the page itself says which encoding it uses."""
+    try:
+        body.decode("utf-8")
+        return "utf-8"
+    except UnicodeDecodeError:
+        return None
+
+
 def html_text(body: bytes) -> dict:
     """The text a page holds without running JavaScript. Scripts, styles and "please enable JavaScript"
     messages are left out. "main_text" also leaves out the menu and the footer, which say little about the page itself."""
     try:
-        body.decode("utf-8")
-        parser = html.HTMLParser(encoding="utf-8", no_network=True)
-    except UnicodeDecodeError:
-        parser = html.HTMLParser(no_network=True)  # the page itself says which encoding it uses
-    try:
-        page = html.document_fromstring(body, parser=parser)
+        page = html.document_fromstring(body, parser=html.HTMLParser(encoding=page_encoding(body), no_network=True))
     except (etree.ParserError, etree.XMLSyntaxError):  # nothing on the page
         return {"text": ""}
     hidden = "ancestor::script or ancestor::style or ancestor::noscript or ancestor::template or ancestor::svg"
@@ -517,11 +525,62 @@ def run(trial: bool, reuse_text: bool = False) -> None:
     print(f"{len(result)} files read; {len(suspects)} suspects to check by hand")
 
 
+def offline_page(body: bytes) -> bytes:
+    """A copy of a web page that is safe to open in a browser: only its text and structure. Opening the saved page
+    itself would load images and scripts from the website, which is a request to a publisher site."""
+    try:
+        page = html.document_fromstring(body, parser=html.HTMLParser(encoding=page_encoding(body), no_network=True))
+    except (etree.ParserError, etree.XMLSyntaxError):
+        page = html.document_fromstring("<html><body></body></html>")
+    etree.strip_elements(page, "script", "style", "noscript", "template", "svg", "iframe", "frame", "frameset", "object", "embed",
+                         "link", "meta", "base", "img", "video", "audio", "source", "picture", etree.Comment, with_tail=False)
+    for el in page.iter():
+        el.attrib.clear()  # no addresses, no actions, nothing to load
+    return (b'<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'">'
+            + html.tostring(page, encoding="utf-8"))
+
+
+def draw_check() -> None:
+    """The files for a person to check: half document files, half web pages, taken in turn from the strata."""
+    out, folder = config.output_dir("part_b"), config.cache_dir() / "check"
+    form = out / "check_by_hand.csv"
+    if form.exists():
+        raise SystemExit(f"{form} exists already. It may hold answers, so it is not replaced.")
+    d, by_url = load_files()
+    labels = pd.read_csv(out / "read.csv")[["url", "type"]]
+    trial = pd.read_csv(out / "read_trial.csv")["url"]  # the rules were corrected on these, so they prove little
+    d = d.merge(labels, on="url").loc[lambda x: ~x["url"].isin(trial)]
+    d = d.sample(frac=1, random_state=config.SAMPLE_SEED)
+    picked = []
+    for group in (d[d["type"] != "html"], d[d["type"] == "html"]):
+        turn = group.groupby("stratum").cumcount()
+        picked.append(group.iloc[turn.argsort(kind="stable")[: config.CHECK_FILES // 2]])
+    picked = pd.concat(picked).reset_index(drop=True)
+    folder.mkdir(exist_ok=True)
+    rows = []
+    for i, row in picked.iterrows():
+        body = (config.cache_dir() / row["file"]).read_bytes()
+        ending = {"opendocument": "odt", "image": "jpg", "video": "mp4", "plain text": "txt"}.get(row["type"], row["type"])
+        name = f"{i + 1:02d}.{ending}"
+        (folder / name).write_bytes(offline_page(body) if row["type"] == "html" else body)
+        info = by_url[row["url"]]
+        activities = sorted({(a, t if isinstance(t, str) else "") for a, _, t in info["activities"]})
+        rows.append({"open_this_file": name, "intended_file": "", "text_readable": "", "language_right": "", "names_activity": "",
+                     "note": "", "declared_formats": "; ".join(info["declared_formats"]),
+                     "declared_languages": "; ".join(info["declared_languages"]),
+                     "activities": " | ".join(f"{a}: {t}" for a, t in activities[:5]), "n_activities": len(activities),
+                     "published_address": row["url"], "final_address": row["final_url"], "file": row["file"]})
+    pd.DataFrame(rows).to_csv(form, index=False, encoding="utf-8-sig")  # the mark lets Excel read the accents
+    print(f"{len(rows)} files to check: fill in {form}; the files are in {folder}")
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     if len(args) == 2 and args[0] == "extract-one":  # used by extract_safely()
         print(json.dumps(extract(Path(args[1]).read_bytes())))
     elif args in (["trial"], ["all"], ["labels"]):
         run(trial=args == ["trial"], reuse_text=args == ["labels"])
+    elif args == ["check"]:
+        draw_check()
     else:
-        raise SystemExit("Usage: b2_read.py trial | all | labels")
+        raise SystemExit("Usage: b2_read.py trial | all | labels | check")

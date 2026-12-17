@@ -29,7 +29,7 @@ out <- params$out_dir
 dir_a <- file.path(out, "part_a")
 dir_b <- file.path(out, "part_b")
 has_a <- file.exists(file.path(dir_a, "indicators_a.csv"))
-has_b <- file.exists(file.path(dir_b, "indicators_b.csv"))
+has_b <- all(file.exists(file.path(dir_b, c("sample.csv", "retrieval.csv", "read.csv"))))
 
 theme_set(theme_minimal(base_size = 11) +
   theme(panel.grid.minor = element_blank(), legend.position = "bottom", plot.title.position = "plot"))
@@ -38,6 +38,10 @@ rd <- function(f) read_csv(f, na = "", show_col_types = FALSE)
 fmt <- function(x) format(round(x), big.mark = ",", scientific = FALSE, trim = TRUE)
 pct <- function(x, d = 1) paste0(formatC(100 * x, format = "f", digits = d), "%")
 pct_n <- function(num, den) ifelse(den > 0, paste0(pct(num / den), " (", fmt(num), " of ", fmt(den), ")"), "n/a")
+# The author's check of the Part B labels counts only when every row is filled in
+check_file <- file.path(dir_b, "check_by_hand.csv")
+check <- if (has_b && file.exists(check_file)) rd(check_file)
+has_check <- !is.null(check) && !anyNA(select(check, intended_file, text_readable, language_right, names_activity))
 usd_bn <- function(x) paste0("$", formatC(x / 1e9, format = "f", digits = 1), "bn")
 ```
 
@@ -59,6 +63,11 @@ if (has_a) {
   cat(sprintf("Part A: outputs of `part_a_metadata/a1_extract.py`, code version %s, run finished %s (UTC). Bulk Data Service copy: index created %s.\n",
               m$code_version %||% "not recorded", str_replace(str_sub(m$run_finished, 1, 16), "T", " "),
               str_replace(str_sub(m$index_created, 1, 16), "T", " ")))
+}
+if (has_b) {
+  mb <- fromJSON(file.path(dir_b, "read_manifest.json"))
+  cat(sprintf("\nPart B: outputs of `part_b_document_review/b1_sample_retrieve.py` and `b2_read.py`. Documents read with code version %s, run finished %s (UTC).\n",
+              mb$code_version, str_replace(str_sub(mb$run_utc, 1, 16), "T", " ")))
 }
 ```
 :::
@@ -542,4 +551,371 @@ pub_acts |>
 cat("*Part B has not been run yet.* Part B is also a test of responsible AI-assisted retrieval:",
     "the practices followed and what happens during the crawl are part of its findings",
     "(see `part_b_document_review/RESPONSIBLE_RETRIEVAL.md` and `retrieval_journal.md`).\n")
+```
+
+```{r b-data, eval = has_b}
+smp <- rd(file.path(dir_b, "sample.csv"))
+# The sampled URLs with an outcome (the nine URLs that were only in the pilot are left out)
+retr <- rd(file.path(dir_b, "retrieval.csv")) |> semi_join(smp, by = "url")
+docs <- rd(file.path(dir_b, "read.csv")) |>
+  mutate(kind = if_else(type == "html", "Web pages", "Document files"))
+
+# Strata in order of their number of URLs with an outcome
+str_order <- count(retr, stratum, sort = TRUE) |> pull(stratum)
+with_all <- function(d) bind_rows(d, mutate(d, stratum = "All"))  # every row twice: once for "All"
+in_order <- function(s) factor(s, c(str_order, "All"))
+# A share. * marks a base below 30; a base below 10 is shown as counts only
+shr <- function(num, den) case_when(
+  den == 0 ~ "none", den < 10 ~ paste(num, "of", den), den < 30 ~ paste0(pct(num / den), "*"), TRUE ~ pct(num / den))
+base_note <- "* base below 30. Bases below 10 are shown as counts."
+
+# The outcomes of the crawler (OUTCOMES in b1_sample_retrieve.py) in four groups
+outcomes <- tribble(
+  ~outcome, ~group, ~meaning,
+  "retrieved", "Retrieved", "A file or page came back",
+  "not_found", "Not found", "The document is not there (HTTP 404 or 410)",
+  "blocked_by_robots", "Closed to the crawler", "The site's robots.txt asks crawlers not to request the URL",
+  "site_refused_twice", "Closed to the crawler", "Not requested, because the site had refused two other URLs",
+  "bot_challenge", "Closed to the crawler", "The site shows a bot check instead of the document",
+  "forbidden", "Closed to the crawler", "The site refuses the request (HTTP 403)",
+  "login_required", "Closed to the crawler", "The site asks for a log-in",
+  "crawl_delay_too_long", "Closed to the crawler", "The site's robots.txt asks for more than 60 seconds between requests",
+  "empty_answer", "Closed to the crawler", "The site reports success but sends nothing (probably a bot check)",
+  "too_many_requests", "Closed to the crawler", "The site still asks to slow down after one wait",
+  "robots_unavailable", "Not reached or error", "The site's robots.txt could not be read: no answer, server error, or no such domain",
+  "connection_error", "Not reached or error", "No connection",
+  "tls_error", "Not reached or error", "The secure connection failed",
+  "timeout", "Not reached or error", "No answer in 30 seconds, or a download longer than 5 minutes",
+  "server_error", "Not reached or error", "The site had an error (HTTP 5xx)",
+  "too_many_redirects", "Not reached or error", "More than 10 redirects",
+  "too_large", "Not reached or error", "Larger than 50 MB",
+  "other_http_error", "Not reached or error", "Another HTTP error",
+  "blocked_by_local_network", "Not reached or error", "Blocked by a filter on the crawler's own network; not the site's answer")
+stopifnot(retr$outcome %in% outcomes$outcome)  # stop if the crawler gave an outcome that is not listed here
+retr <- left_join(retr, outcomes, by = "outcome")
+out_groups <- c("Retrieved", "Not found", "Closed to the crawler", "Not reached or error")
+```
+
+```{r b-summary, eval = has_b, results = "asis"}
+n_ok <- sum(docs$level1 & docs$level2)
+cat(sprintf(paste0(
+  "Part B requested a sample of the documents from publishers' websites, once each, and read what came back. ",
+  "Of %s sampled URLs with an outcome, %s returned a file or page, and **%s returned the intended content in a form ",
+  "a machine can read** (Levels 1 and 2 together). Of these %s, %s are web pages and %s are document files.\n"),
+  fmt(nrow(retr)), pct_n(sum(retr$outcome == "retrieved"), nrow(retr)), pct_n(n_ok, nrow(retr)), fmt(n_ok),
+  fmt(sum(docs$level1 & docs$level2 & docs$kind == "Web pages")),
+  fmt(sum(docs$level1 & docs$level2 & docs$kind == "Document files"))))
+```
+
+```{r b-how, eval = has_b, results = "asis"}
+days <- retr |> distinct(day = as.Date(started_utc)) |> arrange(day) |> pull(day)
+cat(sprintf(paste0(
+  "**How to read these results.**\n\n",
+  "- **They describe a sample at one point in time**: %s. Pages may have moved or changed since.\n",
+  "- **Shares are unweighted.** The sample has at most 40 URLs per publisher and 10 per site, so that no publisher or ",
+  "platform dominates. The shares describe publishing practice. They do not estimate the share of all document links in IATI.\n",
+  "- **Strata are types of publisher**, merged from the publisher groups of Part A. *National and regional NGOs* are NGOs ",
+  "that declare IATI organization types 22, 23 or 24. About half of their sampled URLs come from publishers in donor ",
+  "countries, so this group does not stand for organizations in the Global South.\n",
+  "- **The labels are automatic.** A script assigned them by fixed rules (see `METHODS.md`).%s\n"),
+  paste(format(days, "%d %B %Y") |> str_remove("^0"), collapse = " and "),
+  if (has_check) " A person checked a small random sample of them: see the last section." else
+    " An AI coding assistant compared samples of them with the files. No person has done so yet, apart from the 17 pages confirmed as errors, advertisements or placeholders."))
+```
+
+## What the levels mean in Part B
+
+| Level | What Part B checks |
+|---|---|
+| **1. Retrievable** | A file or page came back, and it is the intended one: not an error page, advertisement or placeholder, not a redirect to a home page, and not a web page where only a document file was declared |
+| **2. Parseable** | A program can take at least 200 characters of text out of it, without text recognition (OCR) and without running JavaScript |
+| **3. Described** | The declared language is the language of the text |
+| **4. Attributable** | The text mentions an activity that links to it, by identifier, project number or title, so that a program can connect the two without interpreting the text |
+| **5. Informative** | Not done yet: this is the AI-assisted review |
+| **Governance** | Whether the text states a license or copyright terms, and whether it may hold personal data |
+
+## The sample
+
+```{r b-table-sample, eval = has_b}
+smp |>
+  mutate(site = str_remove(str_to_lower(host), "^www\\."), done = url %in% retr$url) |>
+  with_all() |>
+  group_by(stratum = in_order(stratum)) |>
+  summarise(`Sampled URLs` = fmt(n()), `Left out by the limit per site` = fmt(sum(!done)),
+            `URLs with an outcome` = fmt(sum(done)), Publishers = fmt(n_distinct(main_publisher[done])),
+            Sites = fmt(n_distinct(site[done]))) |>
+  rename(Stratum = stratum) |>
+  kable(align = "lrrrrr", caption = paste(
+    "Table B1. The sample. Unit: unique URL. Publishers and sites: of the URLs with an outcome; a site can appear in",
+    "several strata, so the rows do not add up to the total. Limit per site: at most 10 URLs on any one site.",
+    "Several strata have few URLs because their publishers' documents sit on a few shared platforms."))
+```
+
+## Level 1: what the websites returned
+
+```{r b-fig-outcomes, eval = has_b, fig.height = 4.8}
+oc <- retr |> with_all() |> count(stratum, group) |>
+  group_by(stratum) |> mutate(share = n / sum(n), base = sum(n)) |> ungroup()
+oc |>
+  filter(base >= 30) |>
+  mutate(stratum = fct_rev(in_order(stratum)), group = factor(group, out_groups)) |>
+  ggplot(aes(share, stratum, fill = group)) +
+  geom_col(position = position_stack(reverse = TRUE), width = 0.7, colour = "white", linewidth = 0.6) +
+  geom_text(aes(label = if_else(share >= 0.05, pct(share, 0), "")), colour = "white", size = 3,
+            position = position_stack(vjust = 0.5, reverse = TRUE)) +
+  scale_x_continuous(labels = scales::percent, expand = expansion(c(0, 0.02))) +
+  scale_fill_manual(values = c("#2a78d6", "#c2551f", "#4a3aa7", "#75756f"), name = NULL) +
+  labs(x = "Share of URLs with an outcome", y = NULL)
+```
+
+*Figure B1. What came back, by stratum. Unit: sampled URL with an outcome (bases in Table B1). Shares below 5% are not labelled. Other (4 URLs) is left out. "Retrieved" means that something came back, not that it was the document.*
+
+```{r b-table-outcomes, eval = has_b}
+retr |>
+  count(group, outcome, meaning) |>
+  mutate(group = factor(group, out_groups)) |>
+  arrange(group, desc(n)) |>
+  transmute(Group = group, `What happened` = meaning, URLs = fmt(n), Share = pct(n / sum(n))) |>
+  kable(caption = paste0(
+    "Table B2. Outcomes in detail, all strata. Unit and denominator: sampled URLs with an outcome (", fmt(nrow(retr)), "). ",
+    "The ", sum(retr$outcome == "site_refused_twice"), " URLs on sites that had already refused two others were not tested ",
+    "themselves. The labels for log-ins and bot checks in the pilot (",
+    sum(retr$pilot & retr$outcome %in% c("login_required", "bot_challenge")), " URLs) are partly unreliable, and one timeout ",
+    "happened while the crawler's own computer was asleep."))
+```
+
+## How far documents get
+
+```{r b-cascade-data, eval = has_b}
+# Each step keeps the URLs that passed the steps before it (Table 3 of the paper)
+step_names <- c("Sampled:\nURL with an outcome", "Something came back", "1. Retrievable:\nthe intended file",
+                "2. Parseable:\ntext can be extracted")
+far <- retr |>
+  left_join(docs |> select(url, level1, level2), by = "url") |>
+  mutate(got = outcome == "retrieved", l1 = got & coalesce(level1, FALSE), l2 = l1 & coalesce(level2, FALSE)) |>
+  with_all() |>
+  group_by(stratum) |>
+  summarise(base = n(), got = sum(got), l1 = sum(l1), l2 = sum(l2))
+stopifnot(far$got[far$stratum == "All"] == nrow(docs))  # every retrieved URL was read
+```
+
+```{r b-fig-cascade, eval = has_b, fig.height = 7, fig.width = 9}
+far |>
+  filter(base >= 30) |>
+  mutate(all = base) |>
+  pivot_longer(c(all, got, l1, l2), names_to = "step", values_to = "n") |>
+  mutate(step = factor(step, c("l2", "l1", "got", "all"), rev(step_names)), share = n / base,
+         stratum = fct_relevel(in_order(stratum), "All")) |>
+  ggplot(aes(share, step)) +
+  geom_col(fill = "#2a78d6", width = 0.7) +
+  geom_text(aes(label = pct(share, 0)), hjust = -0.15, size = 3) +
+  facet_wrap(~stratum, ncol = 3) +
+  scale_x_continuous(labels = scales::percent, limits = c(0, 1.25), breaks = c(0, 0.5, 1)) +
+  labs(x = "Share of sampled URLs with an outcome", y = NULL)
+```
+
+*Figure B2. Share of sampled URLs that reach each level, by stratum. Unit: sampled URL with an outcome. Each bar keeps the URLs that passed the bars above it. Other (4 URLs) is left out. The figure stops at Level 2, because the checks for Levels 3 and 4 miss some documents and cannot be made for others; adding them would make documents look worse than they are.*
+
+```{r b-table-cascade, eval = has_b}
+far |>
+  left_join(docs |> with_all() |> group_by(stratum) |> summarise(only2 = sum(level2)), by = "stratum") |>
+  arrange(in_order(stratum)) |>
+  transmute(Stratum = stratum, `URLs with an outcome` = fmt(base), `Came back` = shr(got, base),
+            `Level 1` = shr(l1, base), `Levels 1 and 2` = shr(l2, base), `URLs that came back` = fmt(got),
+            `Level 1 ` = shr(l1, got), `Level 2` = shr(only2, got), `Levels 1 and 2 ` = shr(l2, got)) |>
+  kable(align = "lrrrrrrrr", caption = paste(
+    "Table B3. Levels 1 and 2 by stratum. Unit: sampled URL. The first three shares are of the URLs with an outcome; the",
+    "last three are of the URLs that came back. Level 2 alone also counts pages with text that are not the intended file.",
+    base_note))
+```
+
+## Why documents fall short
+
+```{r b-table-reasons, eval = has_b}
+why1 <- docs |> filter(!level1) |>
+  mutate(Reason = case_when(
+    !is.na(false_success) ~ "An error, advertisement or placeholder sent as a normal page",
+    redirected_to_home_page ~ "Redirected to a website's home page",
+    page_instead_of_file ~ "A web page, where only a document file was declared"))
+why2 <- docs |> filter(!level2) |>
+  mutate(Reason = case_when(
+    !is.na(false_success) ~ "An error, advertisement or placeholder sent as a normal page",
+    text_status == "too little text" ~ "Fewer than 200 characters of text (often a page that needs JavaScript)",
+    text_status == "generic page" ~ "The same page as at other addresses (a search form or an application)",
+    text_status == "viewer page" ~ "The page of a file viewer or video site, not the document",
+    text_status == "not a text format" ~ "An image or a video",
+    text_status == "scanned" ~ "A scanned PDF",
+    text_status == "not scanned, text not stored as text" ~ "A PDF whose letters are stored as shapes or pictures",
+    text_status == "garbled text" ~ "A scanned PDF with a hidden text of random characters",
+    text_status == "damaged" ~ "A damaged file"))
+stopifnot(!is.na(why1$Reason), !is.na(why2$Reason))  # every failure has a reason
+bind_rows(`1. Retrievable` = why1, `2. Parseable` = why2, .id = "Level") |>
+  count(Level, Reason, kind) |>
+  pivot_wider(names_from = kind, values_from = n, values_fill = 0) |>
+  mutate(total = `Document files` + `Web pages`) |>
+  arrange(Level, desc(total)) |>
+  transmute(`Level not reached` = Level, Reason, `Document files`, `Web pages`, Total = total,
+            Share = pct(total / nrow(docs))) |>
+  kable(caption = paste0(
+    "Table B4. Why URLs that came back do not reach Level 1 or Level 2, all strata. Unit and denominator: URLs that came ",
+    "back (", fmt(nrow(docs)), "). One reason per URL and level, the first that applies in the order of the rules. A URL can ",
+    "appear under both levels. Document files here are everything that is not a web page, including images and videos."))
+```
+
+```{r b-types, eval = has_b, results = "asis"}
+pdf <- filter(docs, type == "pdf")
+cat(sprintf(paste0(
+  "Web pages are the most common type: %s of the %s URLs that came back, against %s PDF files. PDF files usually hold real text: ",
+  "%s pass Level 2. Only %s files are in a proprietary format (older Word or Excel files).\n"),
+  fmt(sum(docs$type == "html")), fmt(nrow(docs)), fmt(nrow(pdf)), pct_n(sum(pdf$level2), nrow(pdf)),
+  sum(docs$proprietary_format)))
+```
+
+## Level 3: is the declared language right?
+
+```{r b-table-language, eval = has_b}
+by_kind <- function(d, col) d |>  # share that is TRUE, for files and web pages, with the bases
+  filter(!is.na({{ col }})) |> with_all() |>
+  group_by(stratum, kind) |> summarise(n = n(), yes = sum({{ col }}), .groups = "drop") |>
+  complete(stratum = c(str_order, "All"), kind = c("Document files", "Web pages"), fill = list(n = 0, yes = 0))
+by_kind(docs, language_matches) |>
+  mutate(Share = shr(yes, n), Texts = fmt(n)) |>
+  select(stratum, kind, Texts, Share) |>
+  pivot_wider(names_from = kind, values_from = c(Texts, Share)) |>
+  arrange(in_order(stratum)) |>
+  select(Stratum = stratum, `Document files` = `Texts_Document files`, `Language right` = `Share_Document files`,
+         `Web pages` = `Texts_Web pages`, `Language right ` = `Share_Web pages`) |>
+  kable(align = "lrrrr", caption = paste0(
+    "Table B5. Share of texts whose declared language is the detected one. Unit: URL with readable text, a declared ",
+    "language and a language the detector could tell. Of the mismatches, ", sum(docs$korean_declared_as_kr, na.rm = TRUE),
+    " are Korean texts declared as `kr`, the code for Kanuri. ", base_note))
+```
+
+## Level 4: does the text mention its activity?
+
+```{r b-mentions-data, eval = has_b}
+ment <- left_join(
+  by_kind(docs, mentions_activity), by_kind(docs, mentions_activity_loose) |> rename(loose = yes),
+  by = c("stratum", "kind", "n"))
+```
+
+```{r b-fig-mentions, eval = has_b, fig.height = 4.8}
+ment |>
+  filter(n >= 30) |>
+  pivot_longer(c(yes, loose), names_to = "measure", values_to = "k") |>
+  mutate(measure = factor(measure, c("yes", "loose"), c("Identifier, project number or full title", "Also most of the title")),
+         stratum = fct_rev(in_order(stratum))) |>
+  ggplot(aes(k / n, stratum)) +
+  geom_line(aes(group = stratum), colour = "grey75", linewidth = 0.8) +
+  geom_point(aes(colour = measure), size = 3) +
+  facet_wrap(~kind) +
+  scale_x_continuous(labels = scales::percent, limits = c(0, 1)) +
+  scale_colour_manual(values = c("#2a78d6", "#e8743b"), name = NULL) +
+  labs(x = "Share of readable texts", y = NULL)
+```
+
+*Figure B3. Share of readable texts that mention an activity that links to them, by stratum. Unit: URL with readable text. Groups with fewer than 30 texts are left out. The strict measure is a lower bound: many documents name their activity in slightly different words ("DRC" for "Democratic Republic of Congo"). The looser one finds more of them, but also some false matches, mostly on web pages. A low share shows what a simple text search can connect. It does not show that the other documents are about something else.*
+
+```{r b-table-mentions, eval = has_b}
+ment |>
+  mutate(Texts = fmt(n), Strict = shr(yes, n), Looser = shr(loose, n)) |>
+  select(stratum, kind, Texts, Strict, Looser) |>
+  pivot_wider(names_from = kind, values_from = c(Texts, Strict, Looser)) |>
+  arrange(in_order(stratum)) |>
+  select(Stratum = stratum, `Document files` = `Texts_Document files`, Strict = `Strict_Document files`,
+         Looser = `Looser_Document files`, `Web pages` = `Texts_Web pages`, `Strict ` = `Strict_Web pages`,
+         `Looser ` = `Looser_Web pages`) |>
+  kable(align = "lrrrrrr", caption = paste0(
+    "Table B6. Figure B3 as numbers. Strict: the activity's identifier, its project number or its full title. Looser: ",
+    "also at least four words in a row that make up 75% of the title. The four older Office files are left out, because ",
+    "the script cannot read them. Only ", sum(docs$mentions_identifier, na.rm = TRUE),
+    " texts hold the full IATI identifier of an activity that links to them. ", base_note))
+```
+
+## Governance: reuse terms and personal data
+
+```{r b-table-governance, eval = has_b}
+gov <- docs |> filter(!is.na(reuse_terms))
+bind_rows(
+  gov |> count(kind, item = reuse_terms) |>
+    mutate(item = recode(item, `open or Creative Commons license` = "States an open or Creative Commons license",
+                         `reuse statement` = "States that reuse is allowed", `copyright notice` = "Copyright notice only",
+                         none = "No terms found")),
+  gov |> filter(n_emails > 0) |> count(kind) |> mutate(item = "Possible email address"),
+  gov |> filter(n_phones > 0) |> count(kind) |> mutate(item = "Possible telephone number"),
+  gov |> filter(n_emails > 0 | n_phones > 0) |> count(kind) |> mutate(item = "Either of the two")) |>
+  left_join(count(gov, kind, name = "base"), by = "kind") |>
+  mutate(cell = pct_n(n, base)) |>
+  select(item, kind, cell) |>
+  pivot_wider(names_from = kind, values_from = cell, values_fill = "0") |>
+  mutate(item = factor(item, c("States an open or Creative Commons license", "States that reuse is allowed",
+                               "Copyright notice only", "No terms found", "Possible email address",
+                               "Possible telephone number", "Either of the two"))) |>
+  arrange(item) |>
+  rename(`Found in the text` = item) |>
+  kable(caption = paste(
+    "Table B7. Reuse terms and possible personal data, all strata. Unit and denominator: URLs with readable text. Terms",
+    "on a web page are mostly those of the website, not of a document. Some open licenses do not allow commercial use.",
+    "Email addresses and telephone numbers were counted, never stored, and many are an organization's own contact",
+    "details rather than a person's."))
+```
+
+## Level 5: does the document add information?
+
+Not done yet. The AI-assisted review of a subsample is the next step of Part B.
+
+## Responsible AI-assisted retrieval
+
+```{r b-responsible, eval = has_b, results = "asis"}
+excluded <- sum(rd(file.path(dir_b, "retrieval.csv"))$outcome == "excluded_on_request")
+cat(sprintf(paste0(
+  "The retrieval was also a test of how to fetch documents with AI tools responsibly. The crawler identified itself, ",
+  "followed each site's `robots.txt`, sent one request at a time, and did not get around any refusal. After a pilot, it ran ",
+  "in %s sessions of about 30 minutes, each started and watched by the author. URLs excluded at a site's request: %s.\n"),
+  n_distinct(retr$session, na.rm = TRUE), if (excluded == 0) "none" else excluded))
+```
+
+It was not free of mistakes. The crawler, its rules and the assistant's own checks were wrong several times, and each case is recorded:
+
+- [Practices, lessons learned and points for an IATI policy](https://github.com/iatireport/iati-ai-readiness/blob/master/part_b_document_review/RESPONSIBLE_RETRIEVAL.md)
+- [Retrieval journal](https://github.com/iatireport/iati-ai-readiness/blob/master/part_b_document_review/retrieval_journal.md): what happened, by date
+- [Information for website administrators](https://github.com/iatireport/iati-ai-readiness/blob/master/CRAWLER.md)
+
+```{r b-check, eval = has_check, results = "asis"}
+cat("## Check of the labels by a person\n\n")
+# The answers "yes" and "no" next to the script's labels; "unsure" and empty labels are left out
+same <- function(person, script) {
+  ok <- person %in% c("yes", "no") & !is.na(script)
+  tibble(`URLs compared` = sum(ok), Agree = sum((person == "yes")[ok] == script[ok]),
+         `Person yes, script no` = sum(person[ok] == "yes" & !script[ok]),
+         `Person no, script yes` = sum(person[ok] == "no" & script[ok]))
+}
+chk <- check |> left_join(docs, by = "file")
+bind_rows(
+  `1. Retrievable: the intended file` = same(chk$intended_file, chk$level1),
+  `2. Parseable: text can be extracted` = same(chk$text_readable, chk$level2),
+  `3. Described: the declared language is right` = same(chk$language_right, chk$language_matches), .id = "Label") |>
+  kable(caption = paste0(
+    "Table B8. Agreement between a person and the script, on ", nrow(check), " URLs drawn at random across the strata, half of ",
+    "them web pages. The person did not see the script's labels. URLs where the person was unsure or the script gave no label ",
+    "are left out. This is too few for results by stratum."))
+
+both <- filter(chk, level1, level2)
+about <- filter(chk, names_activity == "yes", !is.na(mentions_activity))
+cat(sprintf(paste0(
+  "\n\n- **Levels 1 and 2 together.** Of the %s checked URLs that pass both levels, the person confirmed both for %s, was ",
+  "unsure for %s and rejected %s.\n",
+  "- **Level 1.** The URLs that the person rejected and the script passed were blank pages, file viewers and a general page. ",
+  "Of these %s, %s fail Level 2 in any case. The person saw copies without scripts and images, so some may work in a normal browser.\n",
+  "- **Level 2.** The person could read two texts that the script does not count: a scanned PDF, which holds no stored text ",
+  "but can be read by eye or with text recognition, and a page that returns the same text for other addresses.\n",
+  "- **Level 4: people recognize what a text search misses.** The person was asked whether the document names its activity, ",
+  "and answered yes when the text or title described it in similar words, not only when it was repeated exactly. Of %s readable ",
+  "texts that the person connected to their activity, the strict measure found %s and the looser one %s. Low shares in ",
+  "Table B6 therefore say what a simple text search can connect. They do not show that the other documents are about something else.\n"),
+  nrow(both), sum(both$intended_file == "yes" & both$text_readable == "yes"),
+  sum(both$intended_file == "unsure" | both$text_readable == "unsure"),
+  sum(both$intended_file == "no" | both$text_readable == "no"),
+  sum(chk$intended_file == "no" & chk$level1), sum(chk$intended_file == "no" & chk$level1 & !chk$level2),
+  nrow(about), sum(about$mentions_activity), sum(about$mentions_activity_loose)))
 ```

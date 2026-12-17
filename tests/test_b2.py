@@ -163,3 +163,12 @@ def test_garbled_pdf():
     x = {"type": "pdf", "text": "7 92978 26-017 30324 30324 60648 ;:- !: " * 30, "page_chars": [600], "page_images": [None]}
     y = b2.label(row, x, [("A-1", "A", "T")], {})
     assert y["text_status"] == "garbled text" and not y["level2"] and "mentions_activity" not in y
+
+
+def test_offline_page_loads_nothing():
+    page = (b'<html><head><meta http-equiv="refresh" content="0;url=https://x.org"><link rel="stylesheet" href="https://x.org/a.css">'
+            b'</head><body background="https://x.org/b.png"><script>go()</script>before<img src="https://x.org/c.png">after'
+            b'<a href="https://x.org">link</a><iframe src="https://x.org"></iframe></body></html>')
+    copy = b2.offline_page(page).decode()
+    assert "x.org" not in copy and "go()" not in copy
+    assert "before" in copy and "after" in copy and "link" in copy
