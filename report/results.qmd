@@ -42,6 +42,12 @@ pct_n <- function(num, den) ifelse(den > 0, paste0(pct(num / den), " (", fmt(num
 check_file <- file.path(dir_b, "check_by_hand.csv")
 check <- if (has_b && file.exists(check_file)) rd(check_file)
 has_check <- !is.null(check) && !anyNA(select(check, intended_file, text_readable, language_right, names_activity))
+# The AI-assisted review (Level 5) and the person's check of it
+rev_file <- file.path(dir_b, "review.csv")
+has_review <- has_b && all(file.exists(file.path(dir_b, c("review.csv", "review_plan.csv"))))
+rcheck_file <- file.path(dir_b, "review_check.csv")
+rcheck <- if (has_review && file.exists(rcheck_file)) rd(rcheck_file)
+has_rcheck <- !is.null(rcheck) && mean(!is.na(rcheck$verdict[rcheck$item != "Anything important the model missed"])) > 0.9
 usd_bn <- function(x) paste0("$", formatC(x / 1e9, format = "f", digits = 1), "bn")
 ```
 
@@ -631,7 +637,7 @@ cat(sprintf(paste0(
 | **2. Parseable** | A program can take at least 200 characters of text out of it, without text recognition (OCR) and without running JavaScript |
 | **3. Described** | The declared language is the language of the text |
 | **4. Attributable** | The text mentions an activity that links to it, by identifier, project number or title, so that a program can connect the two without interpreting the text |
-| **5. Informative** | Not done yet: this is the AI-assisted review |
+| **5. Informative** | An AI model reads a subsample of document files, says what each is about, and compares it with the IATI record of its activity |
 | **Governance** | Whether the text states a license or copyright terms, and whether it may hold personal data |
 
 ## The sample
@@ -860,9 +866,178 @@ bind_rows(
     "details rather than a person's."))
 ```
 
-## Level 5: does the document add information?
+## Level 5: what an AI model makes of the documents
 
-Not done yet. The AI-assisted review of a subsample is the next step of Part B.
+```{r b5-missing, eval = has_b && !has_review, results = "asis"}
+cat("Not done yet. The AI-assisted review of a subsample is the next step of Part B.\n")
+```
+
+```{r b5-data, eval = has_review}
+plan <- rd(file.path(dir_b, "review_plan.csv")) |> mutate(number = sprintf("%03d", as.integer(number)))
+rv_all <- rd(rev_file) |> mutate(number = str_pad(number, 3, pad = "0"))
+rv <- rv_all |> filter(!str_ends(number, "b")) |> left_join(plan, by = "number")
+stopifnot(nrow(rv) == nrow(plan), rv$one_answer_per_stage, rv$answers_valid, rv$only_told_files)
+s5_order <- c(str_order[str_order %in% rv$stratum], "All")
+in5 <- function(s) factor(s, s5_order)
+same_levels <- c("yes", "partly", "no", "cannot tell")
+same_names <- c("About the activity", "Partly: also other activities, or a larger programme", "About something else", "Cannot tell")
+```
+
+```{r b5-how, eval = has_review, results = "asis"}
+cat(sprintf(paste0(
+  "An AI model (%s, run in Claude Code) reviewed %s document files, up to 25 per stratum, drawn at random from the files that ",
+  "pass Levels 1 and 2 and hold no possible email address or telephone number. Web pages were not reviewed. For each document, ",
+  "the model first read the text alone and said what it is about. Only then was it given the IATI record of the activity that ",
+  "links to it, and compared the two. It saw at most the first 30,000 characters of a document: %s of the %s documents were ",
+  "cut, and %s IATI records too. The instructions are published in `prompts/review_v1.md`.\n\n",
+  "**These are examples, not estimates.** The subsample is small, and the strata are of very different size. Shares are ",
+  "unweighted, and bases below 10 are shown as counts.\n"),
+  str_replace(unique(rv$model), "claude-opus-5-5", "Claude Opus 5.5"), fmt(nrow(rv)), fmt(sum(rv$document_cut)), fmt(nrow(rv)),
+  fmt(sum(rv$record_cut))))
+```
+
+```{r b5-table-overview, eval = has_review}
+rv |> with_all() |>
+  group_by(stratum = in5(stratum)) |>
+  summarise(n = n(), one = sum(covers == "one activity"), yes = sum(same_activity == "yes"),
+            yp = sum(same_activity %in% c("yes", "partly")), add = sum(adds_information == "yes")) |>
+  transmute(Stratum = stratum, Documents = fmt(n), `Covers one activity` = shr(one, n),
+            `About the activity` = shr(yes, n), `About it, or partly` = shr(yp, n), `Adds information` = shr(add, n)) |>
+  kable(align = "lrrrrr", caption = paste(
+    "Table B9. The AI review by stratum. Unit: document file reviewed. About the activity: the model's answer after",
+    "comparing the document with the IATI record. Partly: the document covers the activity together with others, or a",
+    "larger programme or organization it belongs to. Adds information: the document says something about the activity",
+    "that the record does not. The model never answered no to this question, so the share may be too high.", base_note))
+```
+
+### Can the model connect documents that a text search cannot?
+
+```{r b5-table-search, eval = has_review}
+rv |>
+  mutate(search = case_when(mentions_activity ~ "Strict search finds it",
+                            mentions_activity_loose ~ "Only the looser search finds it",
+                            !is.na(mentions_activity) ~ "Neither search finds it",
+                            TRUE ~ "Not searched (older Office file)"),
+         search = factor(search, c("Strict search finds it", "Only the looser search finds it", "Neither search finds it",
+                                   "Not searched (older Office file)")),
+         same = factor(same_activity, same_levels, same_names)) |>
+  count(search, same, .drop = FALSE) |>
+  filter(!(search == "Not searched (older Office file)" & n == 0)) |>
+  pivot_wider(names_from = same, values_from = n) |>
+  mutate(Documents = rowSums(across(-search))) |>
+  rename(`Text search (Level 4)` = search) |>
+  kable(caption = paste(
+    "Table B10. The AI model's answer and the text search of Level 4, for the same documents. Unit: document file reviewed.",
+    "The text search looks for the identifier, the project number or the title of an activity that links to the document.",
+    "The model reads the document and then the IATI record."))
+```
+
+```{r b5-search-text, eval = has_review, results = "asis"}
+miss <- filter(rv, !coalesce(mentions_activity, FALSE))
+cat(sprintf(paste0(
+  "Where the strict text search found no mention of the activity (%s documents), the model judged %s to be about the activity ",
+  "and %s partly about it. The model said what connected them: mostly the organization, a description in similar words, ",
+  "the dates, the title in similar words and the place; a project number or identifier only rarely. This matches the author's check of 40 files, in which a person recognized many documents that the text ",
+  "search missed. The model was not checked against a person on this question for all documents, so its answers show what ",
+  "an AI tool would conclude, not whether it is always right.\n"),
+  fmt(nrow(miss)), fmt(sum(miss$same_activity == "yes")), fmt(sum(miss$same_activity == "partly"))))
+```
+
+### Do document and record agree?
+
+```{r b5-fig-compare, eval = has_review, fig.height = 3.6}
+cmp_levels <- c("agree", "differ in scope", "only in document", "only in record", "conflict", "other")
+cmp_names <- c("Agree", "Differ in scope or period", "Only in the document", "Only in the record", "Conflict",
+               "In neither, or cannot compare")
+cmp <- rv |>
+  filter(same_activity %in% c("yes", "partly")) |>
+  pivot_longer(starts_with("compare_"), names_to = "item", values_to = "result") |>
+  mutate(item = factor(str_remove(item, "compare_"), rev(c("objectives", "results", "dates", "locations", "budget")),
+                       rev(c("Objectives", "Results", "Dates", "Locations", "Budget"))),
+         result = factor(if_else(result %in% cmp_levels, result, "other"), cmp_levels, cmp_names)) |>
+  count(item, result) |> group_by(item) |> mutate(share = n / sum(n)) |> ungroup()
+cmp_base <- sum(rv$same_activity %in% c("yes", "partly"))
+ggplot(cmp, aes(share, item, fill = result)) +
+  geom_col(position = position_stack(reverse = TRUE), width = 0.7, colour = "white", linewidth = 0.6) +
+  geom_text(aes(label = if_else(share >= 0.07, pct(share, 0), "")), size = 3, colour = "white",
+            position = position_stack(vjust = 0.5, reverse = TRUE)) +
+  scale_x_continuous(labels = scales::percent, expand = expansion(c(0, 0.02))) +
+  scale_fill_manual(values = c("#257de0", "#00b894", "#f47230", "#f2a600", "#ee7fac", "#a3a39c"), name = NULL) +
+  guides(fill = guide_legend(nrow = 2)) +
+  labs(x = paste0("Share of documents about the activity, or partly (", cmp_base, ")"), y = NULL)
+```
+
+*Figure B4. What the AI model found when it compared each document with the IATI record, by item. Unit: document file that is about the activity, or partly. Shares below 7% are not labelled. Differ in scope: both give the item, for different periods, parts or levels of detail. Only in the record: the record gives the item and the text the model saw does not.*
+
+```{r b5-table-compare, eval = has_review}
+cmp |>
+  mutate(cell = paste0(n, " (", pct(share, 0), ")")) |>
+  select(item, result, cell) |>
+  pivot_wider(names_from = result, values_from = cell, values_fill = "0") |>
+  arrange(desc(item)) |>
+  rename(Item = item) |>
+  kable(caption = paste("Table B11. Figure B4 as numbers. Unit: document file that is about the activity, or partly."))
+```
+
+### What got in the way
+
+```{r b5-table-problems, eval = has_review}
+probs <- rv |>
+  select(number, problems) |>
+  separate_longer_delim(problems, "; ") |>
+  filter(!is.na(problems), problems != "", problems != "cut text limits the review") |>
+  count(Problem = problems, name = "n") |>
+  bind_rows(tibble(Problem = c("The text was cut at 30,000 characters (recorded by the script)",
+                               "The IATI record was cut at 15,000 characters (recorded by the script)"),
+                   n = c(sum(rv$document_cut), sum(rv$record_cut)))) |>
+  arrange(desc(n)) |>
+  mutate(Problem = str_replace(Problem, "^other$", "other problems the model named") |> str_to_sentence(),
+         Documents = n, Share = pct(n / nrow(rv), 0)) |>
+  select(-n)
+kable(probs, caption = paste0(
+  "Table B12. Problems that limited the use of the documents, all strata. Unit and denominator: document files reviewed (",
+  nrow(rv), "). A document can have several. The two rows marked \"recorded by the script\" come from the files the model was given; the others are the model's own labels. Its label \"cut text limits ",
+  "the review\" is replaced by what the script recorded, because the model used it both for cut documents and for cut records."))
+```
+
+### How stable and how accurate are the answers?
+
+```{r b5-repeats, eval = has_review, results = "asis"}
+rep_cols <- c("covers", "same_activity", "adds_information", "compare_objectives", "compare_results", "compare_dates",
+              "compare_locations", "compare_budget")
+twice <- rv_all |> filter(str_ends(number, "b")) |> mutate(number = str_remove(number, "b"))
+pair <- inner_join(rv_all |> filter(number %in% twice$number), twice, by = "number", suffix = c("", ".2"))
+same_n <- map_int(rep_cols, \(x) sum(coalesce(pair[[x]] == pair[[paste0(x, ".2")]], is.na(pair[[x]]) & is.na(pair[[paste0(x, ".2")]]))))
+cat(sprintf(paste0(
+  "**Repeats.** %s documents were reviewed twice, by fresh instances of the model in different sessions. What the document ",
+  "covers and whether it adds information were the same %s and %s times; whether it is about the activity %s times (the ",
+  "others moved between \"yes\" and \"partly\"); the five comparisons %s to %s times. The answers are stable on the main ",
+  "question and vary on borderline cases.\n\n"),
+  nrow(pair), same_n[1], same_n[3], same_n[2], min(same_n[4:8]), max(same_n[4:8])))
+```
+
+```{r b5-check, eval = has_rcheck, results = "asis"}
+rc <- rcheck |>
+  filter(item != "Anything important the model missed") |>
+  mutate(number = sprintf("%03d", as.integer(number)), verdict = coalesce(str_to_lower(str_trim(verdict)), "not marked")) |>
+  left_join(plan |> select(number, detected_language), by = "number") |>
+  mutate(group = if_else(detected_language == "ar", "Documents in Arabic", "Documents the person could read"))
+tab <- rc |> count(group, verdict) |> pivot_wider(names_from = verdict, values_from = n, values_fill = 0)
+for (v in c("right", "partly", "wrong", "unsure", "not marked")) if (!v %in% names(tab)) tab[[v]] <- 0L
+tab |>
+  mutate(Documents = map_int(group, \(g) n_distinct(rc$number[rc$group == g])), Answers = right + partly + wrong + unsure + `not marked`) |>
+  select(` ` = group, Documents, Answers, Right = right, `Partly right` = partly, Wrong = wrong, Unsure = unsure,
+         `Not marked` = `not marked`) |>
+  kable(caption = paste(
+    "Table B13. Check of the AI model's answers by a person. Unit: one answer (for example the budget, or the comparison of",
+    "dates) on one document. The person saw the answers and compared them with the original file, the text the model saw",
+    "and the IATI record. The documents are one or two per stratum, drawn at random."))
+cat(paste0(
+  "\nThe person found no wrong answer. The answers on the two documents in Arabic could not be checked: the model answers ",
+  "in English, and the person does not read Arabic. The one answer judged partly right was a table that the model reported ",
+  "as broken: it was clear in the original file but had lost its structure in the extracted text, which is what the model saw. ",
+  "The person also noted that documents often gave helpful context even when they did not describe the linked activity itself.\n"))
+```
 
 ## Responsible AI-assisted retrieval
 

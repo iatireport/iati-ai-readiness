@@ -5,6 +5,7 @@ Run from the project folder:
     .venv/bin/python part_b_document_review/b3_ai_review.py made-up          (prepares the made-up documents in tests/)
     .venv/bin/python part_b_document_review/b3_ai_review.py prepare          (draws the real documents; sends nothing)
     .venv/bin/python part_b_document_review/b3_ai_review.py collect made-up  (or: collect real)
+    .venv/bin/python part_b_document_review/b3_ai_review.py check            (form for a person to check 10 answers)
 
 This script never calls an AI model and makes no web requests. The review itself is done in the Claude Code app,
 in a session that the author watches: the assistant starts a fresh helper for each document, with the fixed
@@ -308,13 +309,70 @@ def collect(which: str) -> None:
             print(f"More than one complete review with the same number: {', '.join(twice)}")
 
 
+# =============================================================================
+# The check by a person
+# =============================================================================
+CHECK_ITEMS = [  # (stage, key in the answer, what the person checks)
+    ("1", "covers", "What the document covers"), ("1", "activity_name", "Name of the activity"),
+    ("1", "activity_identifiers", "Project numbers or identifiers"), ("1", "organizations", "Organizations"),
+    ("1", "objectives", "Objectives"), ("1", "results", "Results achieved"), ("1", "dates", "Dates"),
+    ("1", "locations", "Locations"), ("1", "budget", "Budget"), ("1", "evidence", "Words copied as evidence"),
+    ("2", "same_activity", "Same activity as the IATI record"), ("2", "reason", "Reason given"),
+    ("2", "comparison.objectives", "Comparison: objectives"), ("2", "comparison.results", "Comparison: results"),
+    ("2", "comparison.dates", "Comparison: dates"), ("2", "comparison.locations", "Comparison: locations"),
+    ("2", "comparison.budget", "Comparison: budget"), ("2", "new_information", "What the document adds"),
+    ("1+2", "problems", "Problems listed")]
+
+
+def check_form() -> None:
+    """A form with the model's answers for the documents marked checked_by_person, one row per item.
+
+    Copies of each original file, of the text the model saw and of the IATI record go to cache/.../review/check/."""
+    out = config.output_dir("part_b")
+    form = out / "review_check.csv"
+    if form.exists():
+        raise SystemExit(f"{form} exists already. It may hold answers, so it is not replaced.")
+    plan = pd.read_csv(out / "review_plan.csv", dtype={"number": str})
+    plan = plan[plan["checked_by_person"]]
+    answers = {r["number"]: r for r in map(json.loads, (out / "review_answers.jsonl").read_text().splitlines())}
+    folder = config.cache_dir() / "review" / "check"
+    folder.mkdir(exist_ok=True)
+    rows = []
+    for p in plan.itertuples():
+        ending = {"opendocument": "odt"}.get(p.type, p.type)
+        (folder / f"{p.number}_original.{ending}").write_bytes((config.cache_dir() / p.file).read_bytes())
+        (folder / f"{p.number}_text_the_model_saw.txt").write_text(Path(p.document_file).read_text())
+        (folder / f"{p.number}_iati_record.txt").write_text(Path(p.record_file).read_text())
+        given = {s: parse_answer(answers[p.number]["answers"][s]) or {} for s in "12"}
+        for stage, key, what in CHECK_ITEMS:
+            if stage == "1+2":
+                value = [x for s in "12" for x in given[s].get(key) or []]
+            else:
+                value = given[stage]
+                for k in key.split("."):
+                    value = (value or {}).get(k)
+            if isinstance(value, dict):
+                value = f"{value.get('result')}: {value.get('note')}"
+            elif isinstance(value, list):
+                value = " | ".join(
+                    ", ".join(str(v) for v in x.values()) if isinstance(x, dict) else str(x) for x in value)
+            rows.append({"number": p.number, "item": what, "model_answer": "" if value is None else value,
+                         "verdict": "", "note": ""})
+        rows.append({"number": p.number, "item": "Anything important the model missed", "model_answer": "",
+                     "verdict": "", "note": ""})
+    pd.DataFrame(rows).to_csv(form, index=False, encoding="utf-8-sig")  # the mark lets Excel read the accents
+    print(f"{len(plan)} documents, {len(rows)} rows: fill in {form}; the files are in {folder}")
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args == ["made-up"]:
         prepare_made_up()
     elif args == ["prepare"]:
         prepare()
+    elif args == ["check"]:
+        check_form()
     elif args in (["collect", "made-up"], ["collect", "real"]):
         collect(args[1])
     else:
-        raise SystemExit("Usage: b3_ai_review.py made-up | prepare | collect made-up | collect real")
+        raise SystemExit("Usage: b3_ai_review.py made-up | prepare | collect made-up | collect real | check")

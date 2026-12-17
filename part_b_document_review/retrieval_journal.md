@@ -462,3 +462,17 @@ Five real documents from five strata were reviewed in a session of its own. All 
 The author noted that the AI-assisted review could have covered many more documents with less attention to safeguards, and that this matters for IATI and for the use of IATI data with AI from now on. Added as lesson 40 and policy point 15 in `RESPONSIBLE_RETRIEVAL.md`.
 
 *For the findings:* the size of the review reflects the safeguards and the choice to add no cost, not the limits of the technology.
+
+### 17 December 2026, Assistant: the AI-assisted review is complete
+
+All 137 reviews (127 documents and 10 repeats) were run in four sessions of their own, the trial and three batches. Every answer was complete, and every helper opened only the two files it was given. All used Claude Opus 5.5 at medium effort in the same version of Claude Code. The review used the author's existing plan; usage credits were off throughout.
+
+*For the findings:* practice 13.
+
+### 17 December 2026, Author: answers of 10 documents checked by a person
+
+The author compared the model's answers for 10 documents with the original files, the text the model saw and the IATI records. No answer was wrong. On the eight documents the author could read, 148 of 152 answers were right; one was partly right, two unsure and one not marked. The answers on two documents in Arabic could not be checked. The author noted that documents often gave helpful context even when they did not describe the linked activity, that tables such as logframes lost their structure in the extracted text, and that translation is a limitation, especially for other scripts.
+
+Two points were then traced by the assistant. A repeated phrase in one IATI record that looked inserted came from the publisher's own data. The text of the two checked Arabic documents had been extracted in the right order, but in another Arabic document in the review more than half of the common words came out backward. What made the checked Arabic answers look garbled was not found.
+
+*For the findings:* lessons 41 to 43.
